@@ -1,0 +1,501 @@
+# Document Library API Endpoints
+# This file contains the OpenAPI documentation for the shared document library
+
+paths:
+  /api/v1/library/documents/upload:
+    post:
+      summary: Upload documents to library
+      description: Upload documents (PDF, TXT, DOC, DOCX) to user's shared document library
+      tags: [Document Library]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - documents
+              properties:
+                documents:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+                  description: Document files to upload - PDF, TXT, DOC, DOCX (max 10 files, 10MB each)
+                  maxItems: 10
+                title:
+                  type: string
+                  maxLength: 255
+                  description: Optional user-friendly title for the document
+                  example: "Product Manual v2.0"
+                description:
+                  type: string
+                  maxLength: 1000
+                  description: Optional description of the document
+                  example: "Complete product documentation with troubleshooting guide"
+                tags:
+                  type: string
+                  description: JSON array of tags for organization
+                  example: '["manual", "v2.0", "product"]'
+      responses:
+        201:
+          description: Documents uploaded successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          documents:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: string
+                                  example: "doc_clp1234567890abcdef"
+                                title:
+                                  type: string
+                                  example: "Product Manual v2.0"
+                                originalName:
+                                  type: string
+                                  example: "manual-v2.pdf"
+                                fileSize:
+                                  type: integer
+                                  example: 3145728
+                                status:
+                                  type: string
+                                  enum: [UPLOADED, PROCESSING, COMPLETED, FAILED]
+                                  example: "UPLOADED"
+                                tags:
+                                  type: array
+                                  items:
+                                    type: string
+                                  example: ["manual", "v2.0"]
+                                uploadedAt:
+                                  type: string
+                                  format: date-time
+        400:
+          $ref: '#/components/responses/BadRequest'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        413:
+          description: File too large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: "File size too large. Maximum size is 10MB per file."
+                code: "FILE_TOO_LARGE"
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/library/documents:
+    get:
+      summary: Get user's document library
+      description: Retrieve user's document library with filtering and pagination
+      tags: [Document Library]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: Page number for pagination
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Number of items per page
+        - in: query
+          name: search
+          schema:
+            type: string
+            maxLength: 255
+          description: Search in title, filename, or description
+          example: "manual"
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [UPLOADED, PROCESSING, COMPLETED, FAILED]
+          description: Filter by processing status
+        - in: query
+          name: tags
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: false
+          description: Filter by tags
+          example: ["manual", "v2.0"]
+        - in: query
+          name: sortBy
+          schema:
+            type: string
+            enum: [createdAt, title, fileSize, status]
+            default: createdAt
+          description: Field to sort by
+        - in: query
+          name: sortOrder
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+          description: Sort order
+      responses:
+        200:
+          description: Documents retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          documents:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/LibraryDocument'
+                          pagination:
+                            $ref: '#/components/schemas/Pagination'
+        400:
+          $ref: '#/components/responses/BadRequest'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/library/documents/{documentId}:
+    get:
+      summary: Get document details
+      description: Retrieve detailed information about a specific document
+      tags: [Document Library]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: documentId
+          required: true
+          schema:
+            type: string
+          description: Document ID
+          example: "doc_clp1234567890abcdef"
+      responses:
+        200:
+          description: Document retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          document:
+                            allOf:
+                              - $ref: '#/components/schemas/LibraryDocument'
+                              - type: object
+                                properties:
+                                  downloadUrl:
+                                    type: string
+                                    format: uri
+                                    description: Signed URL for downloading (1 hour expiry)
+                                  processingMetadata:
+                                    type: object
+                                    description: Processing details and statistics
+                                  documentMetadata:
+                                    type: object
+                                    description: Extracted document metadata
+        404:
+          $ref: '#/components/responses/NotFound'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+    put:
+      summary: Update document details
+      description: Update document metadata (title, description, tags)
+      tags: [Document Library]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: documentId
+          required: true
+          schema:
+            type: string
+          description: Document ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  maxLength: 255
+                  description: Document title
+                  example: "Updated Product Manual"
+                description:
+                  type: string
+                  maxLength: 1000
+                  description: Document description
+                  example: "Latest version with new features"
+                tags:
+                  type: array
+                  items:
+                    type: string
+                  description: Document tags
+                  example: ["manual", "v2.1", "updated"]
+      responses:
+        200:
+          description: Document updated successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          document:
+                            $ref: '#/components/schemas/LibraryDocument'
+        400:
+          $ref: '#/components/responses/BadRequest'
+        404:
+          $ref: '#/components/responses/NotFound'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+    delete:
+      summary: Delete document from library
+      description: Delete document from library (only if not linked to any chatbots)
+      tags: [Document Library]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: documentId
+          required: true
+          schema:
+            type: string
+          description: Document ID
+      responses:
+        200:
+          description: Document deleted successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          documentId:
+                            type: string
+                            example: "doc_clp1234567890abcdef"
+        400:
+          description: Cannot delete document (in use by chatbots)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: "Cannot delete document. It is currently linked to 3 chatbot(s). Please unlink it first."
+                code: "DOCUMENT_IN_USE"
+        404:
+          $ref: '#/components/responses/NotFound'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/library/documents/{documentId}/reprocess:
+    post:
+      summary: Reprocess document
+      description: Regenerate embeddings for the document
+      tags: [Document Library]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: documentId
+          required: true
+          schema:
+            type: string
+          description: Document ID
+      responses:
+        200:
+          description: Document queued for reprocessing
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          documentId:
+                            type: string
+                          status:
+                            type: string
+                            example: "PROCESSING"
+        404:
+          $ref: '#/components/responses/NotFound'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+components:
+  schemas:
+    LibraryDocument:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "doc_clp1234567890abcdef"
+        title:
+          type: string
+          example: "Product Manual v2.0"
+        description:
+          type: string
+          nullable: true
+          example: "Complete product documentation"
+        originalName:
+          type: string
+          example: "manual-v2.pdf"
+        fileName:
+          type: string
+          example: "1671234567890_manual-v2.pdf"
+        fileSize:
+          type: integer
+          example: 3145728
+        mimeType:
+          type: string
+          example: "application/pdf"
+        status:
+          type: string
+          enum: [UPLOADED, PROCESSING, COMPLETED, FAILED]
+          example: "COMPLETED"
+        tags:
+          type: array
+          items:
+            type: string
+          example: ["manual", "v2.0"]
+        vectorCount:
+          type: integer
+          nullable: true
+          example: 67
+          description: Number of vector embeddings generated
+        embeddingModel:
+          type: string
+          nullable: true
+          example: "text-embedding-ada-002"
+          description: Model used for embeddings
+        linkedChatbots:
+          type: array
+          items:
+            type: object
+            properties:
+              chatbotId:
+                type: string
+              chatbotTitle:
+                type: string
+              isActive:
+                type: boolean
+              priority:
+                type: integer
+              linkedAt:
+                type: string
+                format: date-time
+          description: Chatbots this document is linked to
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 20
+        total:
+          type: integer
+          example: 45
+        pages:
+          type: integer
+          example: 3
+
+  responses:
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    
+    InternalServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'

@@ -1,0 +1,579 @@
+/**
+ * Chat Service
+ * Handles chat conversations using LangChain and RAG
+ */
+
+const { v4: uuidv4 } = require('uuid');
+
+const prismaManager = require('../../../config/prisma');
+const langchainManager = require('../../../config/langchain');
+const logger = require('../../../utils/logger');
+
+class ChatService {
+  constructor() {
+    this.activeChains = new Map(); // Cache for chat chains
+    this.prisma = prismaManager.getClient();
+  }
+
+  /**
+   * Initialize a chat session
+   */
+  async initializeChat(chatbotId, sessionId = null) {
+    try {
+      // Get chatbot configuration
+      const chatbot = await this.prisma.chatbot.findUnique({
+        where: { 
+          id: chatbotId,
+          isActive: true,
+          isPublished: true,
+        },
+      });
+
+      if (!chatbot) {
+        throw new Error('Chatbot not found or not active');
+      }
+
+      // Generate conversation ID and session ID
+      const conversationId = uuidv4();
+      const actualSessionId = sessionId || uuidv4();
+
+      // Create or get conversation
+      let conversation = await this.prisma.conversation.findUnique({
+        where: { id: conversationId },
+      });
+
+      if (!conversation) {
+        conversation = await this.prisma.conversation.create({
+          data: {
+            id: conversationId,
+            chatbotId,
+            sessionId: actualSessionId,
+            status: 'ACTIVE',
+            visitorInfo: {
+              userAgent: null,
+              ipAddress: null,
+              referrer: null,
+            },
+          },
+        });
+      }
+
+      // Get or create chat chain
+      const chatChain = await this.getChatChain(chatbot);
+
+      return {
+        conversationId,
+        chatbot: {
+          id: chatbot.id,
+          title: chatbot.title,
+          agentName: chatbot.agentName,
+          welcomeMessage: chatbot.welcomeMessage,
+          placeholderText: chatbot.placeholderText,
+          appearance: chatbot.appearance,
+          settings: chatbot.settings,
+        },
+        chain: chatChain,
+      };
+
+    } catch (error) {
+      logger.error('Error initializing chat:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Process a chat message
+   */
+  async processMessage(conversationId, message, metadata = {}) {
+    try {
+      // Get conversation
+      const conversation = await this.prisma.conversation.findUnique({
+        where: { id: conversationId },
+        include: {
+          chatbot: true,
+          messages: {
+            orderBy: { createdAt: 'desc' },
+            take: 10, // Last 10 messages for context
+          },
+        },
+      });
+
+      if (!conversation) {
+        throw new Error('Conversation not found');
+      }
+
+      if (!conversation.chatbot.isActive) {
+        throw new Error('Chatbot is not active');
+      }
+
+      // Save user message
+      const userMessage = await this.prisma.message.create({
+        data: {
+          id: uuidv4(),
+          conversationId,
+          sender: 'USER',
+          content: message,
+          metadata: metadata || {},
+        },
+      });
+
+      // Get chat chain
+      const chatChain = await this.getChatChain(conversation.chatbot);
+
+      // Generate response
+      const response = await this.generateResponse(
+        chatChain,
+        message,
+        conversation.messages,
+        conversation.chatbot
+      );
+
+      // Save assistant message
+      const assistantMessage = await this.prisma.message.create({
+        data: {
+          id: uuidv4(),
+          conversationId,
+          sender: 'BOT',
+          content: response,
+          metadata: {
+            model: conversation.chatbot.aiConfig?.model || 'gpt-3.5-turbo',
+            timestamp: new Date().toISOString(),
+          },
+        },
+      });
+
+      // Update conversation stats
+      await this.updateConversationStats(conversationId);
+
+      return {
+        messageId: assistantMessage.id,
+        response,
+        conversationId,
+        timestamp: assistantMessage.createdAt,
+      };
+
+    } catch (error) {
+      logger.error('Error processing message:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get or create chat chain for a chatbot
+   */
+  async getChatChain(chatbot) {
+    try {
+      const cacheKey = `${chatbot.id}_${chatbot.updatedAt.getTime()}`;
+      
+      // Check cache first
+      if (this.activeChains.has(cacheKey)) {
+        return this.activeChains.get(cacheKey);
+      }
+
+      // Clear old cache entries for this chatbot
+      for (const [key] of this.activeChains) {
+        if (key.startsWith(`${chatbot.id}_`)) {
+          this.activeChains.delete(key);
+        }
+      }
+
+      // Get system prompt
+      const systemPrompt = this.buildSystemPrompt(chatbot);
+
+      // Create chat model with chatbot-specific config
+      const chatModel = langchainManager.getChatModel({
+        model: chatbot.aiConfig?.model || 'gpt-3.5-turbo',
+        temperature: chatbot.aiConfig?.temperature || 0.7,
+        maxTokens: chatbot.aiConfig?.maxTokens || 150,
+      });
+
+      let chatChain;
+
+      // Check if chatbot has linked documents
+      const linkedDocuments = await this.getLinkedDocuments(chatbot.id);
+
+      if (linkedDocuments.length > 0) {
+        // Create RAG-enabled chat chain
+        chatChain = await this.createRAGChain(chatbot, systemPrompt, chatModel);
+        logger.info(`Created RAG chain for chatbot ${chatbot.id} with ${linkedDocuments.length} documents`);
+      } else {
+        // Create simple chat chain without RAG
+        chatChain = await this.createSimpleChatChain(systemPrompt, chatModel);
+        logger.info(`Created simple chat chain for chatbot ${chatbot.id}`);
+      }
+
+      // Cache the chain
+      this.activeChains.set(cacheKey, chatChain);
+
+      return chatChain;
+
+    } catch (error) {
+      logger.error('Error getting chat chain:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Build system prompt for chatbot
+   */
+  buildSystemPrompt(chatbot) {
+    let systemPrompt = `You are ${chatbot.agentName}, a helpful AI assistant.`;
+
+    // Add custom system prompt if available
+    if (chatbot.aiConfig?.systemPrompt) {
+      systemPrompt = chatbot.aiConfig.systemPrompt;
+    }
+
+    // Add custom prompts/instructions
+    if (chatbot.prompts && Array.isArray(chatbot.prompts) && chatbot.prompts.length > 0) {
+      systemPrompt += '\n\nAdditional Instructions:\n';
+      chatbot.prompts.forEach((prompt, index) => {
+        systemPrompt += `${index + 1}. ${prompt}\n`;
+      });
+    }
+
+    // Add behavior guidelines
+    systemPrompt += `
+
+Behavior Guidelines:
+- Be helpful, friendly, and professional
+- Keep responses concise and relevant
+- If you don't know something, admit it honestly
+- Stay in character as ${chatbot.agentName}
+- Follow any specific instructions provided above`;
+
+    return systemPrompt;
+  }
+
+  /**
+   * Generate response using the chat chain
+   */
+  async generateResponse(chatChain, message, conversationHistory, chatbot) {
+    try {
+      // Format conversation history for LangChain
+      const chatHistory = [];
+      
+      if (conversationHistory && conversationHistory.length > 0) {
+        // Get last 8 messages (4 exchanges) for context, excluding the current user message
+        const recentMessages = conversationHistory
+          .slice(0, 8)
+          .reverse(); // Reverse to get chronological order
+
+        for (const msg of recentMessages) {
+          if (msg.sender === 'USER') {
+            chatHistory.push(['human', msg.content]);
+          } else if (msg.sender === 'BOT') {
+            chatHistory.push(['assistant', msg.content]);
+          }
+        }
+      }
+
+      // Add current message
+      chatHistory.push(['human', message]);
+
+      // Invoke the chain with proper message history
+      const response = await chatChain.invoke({
+        question: message,
+        chat_history: chatHistory,
+      });
+
+      return response.trim();
+
+    } catch (error) {
+      logger.error('Error generating response:', error);
+      
+      // Fallback response
+      return `I apologize, but I'm having trouble processing your request right now. Please try again in a moment.`;
+    }
+  }
+
+
+
+
+
+  /**
+   * Update conversation statistics
+   */
+  async updateConversationStats(conversationId) {
+    try {
+      // Update the conversation's updatedAt timestamp to track last activity
+      await this.prisma.conversation.update({
+        where: { id: conversationId },
+        data: {
+          updatedAt: new Date(),
+        },
+      });
+
+    } catch (error) {
+      logger.error('Error updating conversation stats:', error);
+      // Don't throw - this is not critical
+    }
+  }
+
+  /**
+   * Get conversation history
+   */
+  async getConversationHistory(conversationId, limit = 50) {
+    try {
+      const conversation = await this.prisma.conversation.findUnique({
+        where: { id: conversationId },
+        include: {
+          messages: {
+            orderBy: { createdAt: 'asc' },
+            take: limit,
+          },
+          chatbot: {
+            select: {
+              id: true,
+              title: true,
+              agentName: true,
+            },
+          },
+        },
+      });
+
+      if (!conversation) {
+        throw new Error('Conversation not found');
+      }
+
+      return {
+        conversationId: conversation.id,
+        chatbot: conversation.chatbot,
+        messages: conversation.messages.map(msg => ({
+          id: msg.id,
+          sender: msg.sender,
+          content: msg.content,
+          timestamp: msg.createdAt,
+          metadata: msg.metadata,
+        })),
+        stats: {
+          messageCount: conversation.messages.length,
+          createdAt: conversation.createdAt,
+          lastMessageAt: conversation.updatedAt,
+        },
+      };
+
+    } catch (error) {
+      logger.error('Error getting conversation history:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * End conversation
+   */
+  async endConversation(conversationId) {
+    try {
+      await this.prisma.conversation.update({
+        where: { id: conversationId },
+        data: {
+          status: 'ENDED',
+          endedAt: new Date(),
+        },
+      });
+
+      return {
+        success: true,
+        message: 'Conversation ended successfully',
+      };
+
+    } catch (error) {
+      logger.error('Error ending conversation:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get linked documents for a chatbot
+   */
+  async getLinkedDocuments(chatbotId) {
+    try {
+      const linkedDocuments = await this.prisma.chatbotDocument.findMany({
+        where: {
+          chatbotId,
+          isActive: true,
+          document: {
+            status: 'COMPLETED',
+          },
+        },
+        include: {
+          document: {
+            select: {
+              id: true,
+              title: true,
+              originalName: true,
+              vectorCount: true,
+            },
+          },
+        },
+      });
+
+      return linkedDocuments;
+    } catch (error) {
+      logger.error('Error getting linked documents:', error);
+      return [];
+    }
+  }
+
+  /**
+   * Create RAG chain for chatbot with knowledge base
+   */
+  async createRAGChain(chatbot, systemPrompt, chatModel) {
+    const { ChatPromptTemplate, MessagesPlaceholder } = require('@langchain/core/prompts');
+    const { RunnableSequence, RunnablePassthrough } = require('@langchain/core/runnables');
+    const { StringOutputParser } = require('@langchain/core/output_parsers');
+
+    // Create RAG prompt template with conversation history support
+    const ragPromptTemplate = ChatPromptTemplate.fromMessages([
+      ['system', `${systemPrompt}
+
+Context from knowledge base:
+{context}
+
+CRITICAL INSTRUCTIONS:
+- You MUST ONLY use information from the above context and the system prompt
+- Consider the conversation history to provide contextual responses
+- If the context doesn't contain relevant information, respond with: "I don't have information about that in my knowledge base. Please ask about topics covered in the provided documents."
+- NEVER use general knowledge or information not explicitly provided in the context
+- Stay in character as ${chatbot.agentName || 'Assistant'}
+- Be helpful but strictly constrained to the provided information
+- If asked about something outside the knowledge base, politely redirect to available topics`],
+      new MessagesPlaceholder('chat_history'),
+      ['human', '{question}'],
+    ]);
+
+    // Create the RAG chain
+    const ragChain = RunnableSequence.from([
+      {
+        context: async (input) => {
+          try {
+            // Get relevant documents from knowledge base
+            const context = await this.retrieveRelevantContext(chatbot.id, input.question);
+            return context;
+          } catch (error) {
+            logger.warn('Error retrieving context:', error);
+            return 'No relevant context found.';
+          }
+        },
+        question: new RunnablePassthrough(),
+        chat_history: (input) => input.chat_history || [],
+      },
+      ragPromptTemplate,
+      chatModel,
+      new StringOutputParser(),
+    ]);
+
+    return ragChain;
+  }
+
+  /**
+   * Create simple chat chain without RAG
+   */
+  async createSimpleChatChain(systemPrompt, chatModel) {
+    const { ChatPromptTemplate, MessagesPlaceholder } = require('@langchain/core/prompts');
+    const { StringOutputParser } = require('@langchain/core/output_parsers');
+
+    const constrainedPrompt = `${systemPrompt}
+
+CRITICAL INSTRUCTIONS:
+- You MUST ONLY respond based on the information and instructions provided in the system prompt above
+- Consider the conversation history to provide contextual responses
+- If asked about topics not covered in your instructions, respond with: "I can only help with topics related to my specific role and instructions. Please ask about something within my designated scope."
+- NEVER use general knowledge or information not explicitly provided in your instructions
+- Stay strictly within your defined role and capabilities
+- Be helpful but only within the constraints of your given instructions`;
+
+    const promptTemplate = ChatPromptTemplate.fromMessages([
+      ['system', constrainedPrompt],
+      new MessagesPlaceholder('chat_history'),
+      ['human', '{question}'],
+    ]);
+
+    const chain = promptTemplate.pipe(chatModel).pipe(new StringOutputParser());
+    return chain;
+  }
+
+  /**
+   * Retrieve relevant context from linked documents
+   */
+  async retrieveRelevantContext(chatbotId, query, limit = 4) {
+    try {
+      // Get linked documents
+      const linkedDocuments = await this.getLinkedDocuments(chatbotId);
+      
+      if (linkedDocuments.length === 0) {
+        return 'No knowledge base available.';
+      }
+
+      // Get embeddings for the query
+      const embeddings = await langchainManager.getEmbeddings();
+      const queryVector = await embeddings.embedQuery(query);
+
+      // Search across all linked documents
+      const searchResults = [];
+      const searchThreshold = 0.7;
+
+      for (const link of linkedDocuments) {
+        try {
+          // Get vector store for this document
+          const vectorStore = await langchainManager.getVectorStore(`doc_${link.documentId}`);
+          
+          // Perform similarity search
+          const results = await vectorStore.similaritySearchVectorWithScore(
+            queryVector,
+            limit,
+            {
+              documentId: link.documentId,
+            }
+          );
+
+          // Process results
+          for (const [doc, score] of results) {
+            if (score >= searchThreshold) {
+              searchResults.push({
+                content: doc.pageContent,
+                score: score,
+                documentTitle: link.document.title,
+                priority: link.priority,
+              });
+            }
+          }
+        } catch (docError) {
+          logger.warn(`Error searching document ${link.documentId}:`, docError.message);
+        }
+      }
+
+      // Sort by priority and similarity score
+      searchResults.sort((a, b) => {
+        // First sort by priority (higher priority first)
+        if (a.priority !== b.priority) {
+          return b.priority - a.priority;
+        }
+        // Then by similarity score (higher score first)
+        return b.score - a.score;
+      });
+
+      // Limit results and format context
+      const limitedResults = searchResults.slice(0, limit);
+      
+      if (limitedResults.length === 0) {
+        return 'No relevant information found in knowledge base.';
+      }
+
+      // Format context for the prompt
+      const context = limitedResults
+        .map((result, index) => 
+          `[${index + 1}] From "${result.documentTitle}":\n${result.content}`
+        )
+        .join('\n\n');
+
+      return context;
+
+    } catch (error) {
+      logger.error('Error retrieving relevant context:', error);
+      return 'Error accessing knowledge base.';
+    }
+  }
+}
+
+module.exports = new ChatService();

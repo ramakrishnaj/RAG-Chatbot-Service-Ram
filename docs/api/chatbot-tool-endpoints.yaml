@@ -1,0 +1,668 @@
+# Chatbot-Tool Integration API Endpoints
+# This file contains the OpenAPI documentation for chatbot-tool integration endpoints
+
+paths:
+  /api/v1/chatbots/{chatbotId}/tools/attach:
+    post:
+      summary: Attach tool to chatbot
+      description: Attach a custom tool to a chatbot, enabling the chatbot to use the tool during conversations
+      tags: [Chatbot Tools]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: chatbotId
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+          example: "chatbot_clp1234567890abcdef"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [toolId]
+              properties:
+                toolId:
+                  type: string
+                  description: ID of the tool to attach
+                  example: "tool_clp1234567890abcdef"
+                config:
+                  type: object
+                  description: Chatbot-specific configuration for this tool
+                  default: {}
+                  properties:
+                    enabled:
+                      type: boolean
+                      default: true
+                      description: Whether this tool is enabled for the chatbot
+                    priority:
+                      type: integer
+                      minimum: 1
+                      maximum: 10
+                      default: 5
+                      description: Tool priority (1-10, higher = more likely to be used)
+                    maxUsesPerConversation:
+                      type: integer
+                      minimum: 1
+                      maximum: 50
+                      default: 10
+                      description: Maximum times this tool can be used in a single conversation
+                    requiresConfirmation:
+                      type: boolean
+                      default: false
+                      description: Whether to ask user confirmation before executing this tool
+                    customPrompt:
+                      type: string
+                      maxLength: 500
+                      description: Custom prompt to show when using this tool
+                  example:
+                    enabled: true
+                    priority: 8
+                    maxUsesPerConversation: 5
+                    requiresConfirmation: false
+                    customPrompt: "I'll check the weather for you"
+            examples:
+              attach_weather_tool:
+                summary: Attach weather tool with custom config
+                value:
+                  toolId: "tool_weather_12345"
+                  config:
+                    enabled: true
+                    priority: 9
+                    maxUsesPerConversation: 3
+                    customPrompt: "Let me check the current weather conditions for you"
+              attach_email_tool:
+                summary: Attach email tool with confirmation
+                value:
+                  toolId: "tool_email_67890"
+                  config:
+                    enabled: true
+                    priority: 7
+                    maxUsesPerConversation: 2
+                    requiresConfirmation: true
+                    customPrompt: "I can send an email for you. Would you like me to proceed?"
+              attach_custom_tool:
+                summary: Attach custom CRM tool
+                value:
+                  toolId: "tool_custom_crm_abc123"
+                  config:
+                    enabled: true
+                    priority: 6
+                    maxUsesPerConversation: 10
+      responses:
+        201:
+          description: Tool attached to chatbot successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ChatbotTool'
+        400:
+          description: Tool already attached or invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                already_attached:
+                  summary: Tool already attached
+                  value:
+                    success: false
+                    message: "Tool is already attached to this chatbot"
+                    code: "TOOL_ALREADY_ATTACHED"
+                invalid_tool:
+                  summary: Invalid tool
+                  value:
+                    success: false
+                    message: "Tool not found or not accessible"
+                    code: "TOOL_NOT_FOUND"
+        404:
+          description: Chatbot or tool not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: "Chatbot not found"
+                code: "CHATBOT_NOT_FOUND"
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/chatbots/{chatbotId}/tools:
+    get:
+      summary: Get chatbot's attached tools
+      description: Retrieve all tools attached to a specific chatbot
+      tags: [Chatbot Tools]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: chatbotId
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+          example: "chatbot_clp1234567890abcdef"
+        - in: query
+          name: enabled
+          schema:
+            type: boolean
+          description: Filter by enabled status
+        - in: query
+          name: category
+          schema:
+            type: string
+            enum: [CUSTOM, EXTERNAL]
+          description: Filter by tool category
+      responses:
+        200:
+          description: Chatbot tools retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          tools:
+                            type: array
+                            items:
+                              allOf:
+                                - $ref: '#/components/schemas/ChatbotTool'
+                                - type: object
+                                  properties:
+                                    tool:
+                                      $ref: '#/components/schemas/ToolSummary'
+                          stats:
+                            type: object
+                            properties:
+                              totalTools:
+                                type: integer
+                                example: 5
+                                description: Total number of attached tools
+                              enabledTools:
+                                type: integer
+                                example: 4
+                                description: Number of enabled tools
+                              customTools:
+                                type: integer
+                                example: 2
+                                description: Number of custom tools
+        404:
+          description: Chatbot not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: "Chatbot not found"
+                code: "CHATBOT_NOT_FOUND"
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/chatbots/{chatbotId}/tools/{toolId}:
+    put:
+      summary: Update tool attachment configuration
+      description: Update the configuration of a tool attached to a chatbot
+      tags: [Chatbot Tools]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: chatbotId
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+        - in: path
+          name: toolId
+          required: true
+          schema:
+            type: string
+          description: Tool ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                config:
+                  type: object
+                  description: Updated chatbot-specific configuration for this tool
+                  properties:
+                    enabled:
+                      type: boolean
+                      description: Whether this tool is enabled for the chatbot
+                    priority:
+                      type: integer
+                      minimum: 1
+                      maximum: 10
+                      description: Tool priority (1-10, higher = more likely to be used)
+                    maxUsesPerConversation:
+                      type: integer
+                      minimum: 1
+                      maximum: 50
+                      description: Maximum times this tool can be used in a single conversation
+                    requiresConfirmation:
+                      type: boolean
+                      description: Whether to ask user confirmation before executing this tool
+                    customPrompt:
+                      type: string
+                      maxLength: 500
+                      description: Custom prompt to show when using this tool
+            examples:
+              disable_tool:
+                summary: Disable tool temporarily
+                value:
+                  config:
+                    enabled: false
+              update_priority:
+                summary: Update tool priority and limits
+                value:
+                  config:
+                    priority: 10
+                    maxUsesPerConversation: 1
+                    requiresConfirmation: true
+                    customPrompt: "This is a high-priority action. Should I proceed?"
+      responses:
+        200:
+          description: Tool attachment updated successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ChatbotTool'
+        404:
+          description: Chatbot, tool, or attachment not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+    delete:
+      summary: Detach tool from chatbot
+      description: Remove a tool attachment from a chatbot, preventing the chatbot from using that tool
+      tags: [Chatbot Tools]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: chatbotId
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+        - in: path
+          name: toolId
+          required: true
+          schema:
+            type: string
+          description: Tool ID
+      responses:
+        200:
+          description: Tool detached from chatbot successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          chatbotId:
+                            type: string
+                            example: "chatbot_clp1234567890abcdef"
+                          toolId:
+                            type: string
+                            example: "tool_clp1234567890abcdef"
+                          detachedAt:
+                            type: string
+                            format: date-time
+                            example: "2023-12-01T10:30:00.000Z"
+        404:
+          description: Chatbot, tool, or attachment not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                chatbot_not_found:
+                  summary: Chatbot not found
+                  value:
+                    success: false
+                    message: "Chatbot not found"
+                    code: "CHATBOT_NOT_FOUND"
+                attachment_not_found:
+                  summary: Tool attachment not found
+                  value:
+                    success: false
+                    message: "Tool attachment not found"
+                    code: "ATTACHMENT_NOT_FOUND"
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/chatbots/{chatbotId}/tools/bulk-attach:
+    post:
+      summary: Attach multiple tools to chatbot (bulk operation)
+      description: Attach multiple tools to a chatbot in a single operation
+      tags: [Chatbot Tools]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: chatbotId
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tools]
+              properties:
+                tools:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items:
+                    type: object
+                    required: [toolId]
+                    properties:
+                      toolId:
+                        type: string
+                        description: Tool ID to attach
+                      config:
+                        type: object
+                        description: Tool-specific configuration
+                        default: {}
+                replaceExisting:
+                  type: boolean
+                  default: false
+                  description: Whether to replace all existing tool attachments
+            examples:
+              attach_essential_tools:
+                summary: Attach essential tools for customer support
+                value:
+                  tools:
+                    - toolId: "tool_weather_12345"
+                      config:
+                        priority: 8
+                        customPrompt: "Let me check the weather for you"
+                    - toolId: "tool_email_67890"
+                      config:
+                        priority: 6
+                        requiresConfirmation: true
+                    - toolId: "tool_appointment_abc123"
+                      config:
+                        priority: 9
+                        maxUsesPerConversation: 3
+                  replaceExisting: false
+      responses:
+        201:
+          description: Tools attached successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          attached:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/ChatbotTool'
+                          skipped:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                toolId:
+                                  type: string
+                                reason:
+                                  type: string
+                                  enum: [ALREADY_ATTACHED, TOOL_NOT_FOUND, PERMISSION_DENIED]
+                          stats:
+                            type: object
+                            properties:
+                              totalRequested:
+                                type: integer
+                              successfullyAttached:
+                                type: integer
+                              skipped:
+                                type: integer
+        400:
+          description: Validation error or invalid tools
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        404:
+          description: Chatbot not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/chatbots/{chatbotId}/tools/bulk-detach:
+    delete:
+      summary: Detach multiple tools from chatbot (bulk operation)
+      description: Remove multiple tool attachments from a chatbot in a single operation
+      tags: [Chatbot Tools]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: chatbotId
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                toolIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    type: string
+                  description: Array of tool IDs to detach
+                  example: ["tool_12345", "tool_67890", "tool_abc123"]
+                detachAll:
+                  type: boolean
+                  default: false
+                  description: Detach all tools from the chatbot (ignores toolIds)
+              oneOf:
+                - required: [toolIds]
+                - required: [detachAll]
+            examples:
+              detach_specific_tools:
+                summary: Detach specific tools
+                value:
+                  toolIds: ["tool_weather_12345", "tool_email_67890"]
+              detach_all_tools:
+                summary: Detach all tools
+                value:
+                  detachAll: true
+      responses:
+        200:
+          description: Tools detached successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          detachedCount:
+                            type: integer
+                            example: 3
+                          detachedTools:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                toolId:
+                                  type: string
+                                toolName:
+                                  type: string
+                                detachedAt:
+                                  type: string
+                                  format: date-time
+        404:
+          description: Chatbot not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+components:
+  schemas:
+    ChatbotTool:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "attachment_clp1234567890abcdef"
+          description: "Unique attachment ID"
+        chatbotId:
+          type: string
+          example: "chatbot_clp1234567890abcdef"
+        toolId:
+          type: string
+          example: "tool_clp1234567890abcdef"
+        config:
+          type: object
+          description: "Chatbot-specific configuration for this tool"
+          properties:
+            enabled:
+              type: boolean
+              example: true
+            priority:
+              type: integer
+              example: 8
+            maxUsesPerConversation:
+              type: integer
+              example: 5
+            requiresConfirmation:
+              type: boolean
+              example: false
+            customPrompt:
+              type: string
+              example: "Let me check the weather for you"
+          example:
+            enabled: true
+            priority: 8
+            maxUsesPerConversation: 5
+            requiresConfirmation: false
+            customPrompt: "Let me check the weather for you"
+        attachedAt:
+          type: string
+          format: date-time
+          example: "2023-12-01T10:00:00.000Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2023-12-01T10:30:00.000Z"
+
+    ToolSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "tool_clp1234567890abcdef"
+        name:
+          type: string
+          example: "get_weather"
+        displayName:
+          type: string
+          example: "Get Weather Information"
+        description:
+          type: string
+          example: "Fetches current weather information for a specific location"
+        category:
+          type: string
+          enum: [CUSTOM, EXTERNAL]
+          example: "CUSTOM"
+        isActive:
+          type: boolean
+          example: true
+
+  responses:
+    UnauthorizedError:
+      description: Authentication failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            message: "Invalid or missing API key"
+            code: "UNAUTHORIZED_ERROR"
+
+    InternalServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            message: "Internal server error"
+            code: "INTERNAL_SERVER_ERROR"

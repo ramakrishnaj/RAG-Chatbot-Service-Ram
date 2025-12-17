@@ -1,0 +1,629 @@
+# Knowledge Base API Endpoints
+# This file contains the OpenAPI documentation for linking documents to chatbots
+
+paths:
+  /api/v1/chatbots/{chatbotId}/knowledge-base/link:
+    post:
+      summary: Link documents to chatbot
+      description: Link documents from the library to a chatbot's knowledge base
+      tags: [Knowledge Base]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: chatbotId
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+          example: "chatbot_clp1234567890abcdef"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - documentIds
+              properties:
+                documentIds:
+                  type: array
+                  items:
+                    type: string
+                  minItems: 1
+                  maxItems: 50
+                  description: Array of document IDs to link
+                  example: ["doc_clp1234567890abcdef", "doc_clp0987654321fedcba"]
+                priority:
+                  type: integer
+                  minimum: 1
+                  maximum: 10
+                  default: 5
+                  description: Priority level (1-10, higher = more important)
+                  example: 7
+                config:
+                  type: object
+                  description: Chatbot-specific configuration for these documents
+                  properties:
+                    searchWeight:
+                      type: number
+                      minimum: 0
+                      maximum: 2
+                      default: 1
+                      description: Weight for search relevance
+                    contextLimit:
+                      type: integer
+                      minimum: 1
+                      maximum: 10
+                      default: 4
+                      description: Max chunks to include in context
+                  example:
+                    searchWeight: 1.2
+                    contextLimit: 6
+      responses:
+        201:
+          description: Documents linked successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          linked:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/ChatbotDocument'
+                          skipped:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                documentId:
+                                  type: string
+                                reason:
+                                  type: string
+                                  enum: [ALREADY_LINKED, NOT_FOUND, NOT_PROCESSED]
+                            description: Documents that couldn't be linked
+        400:
+          $ref: '#/components/responses/BadRequest'
+        404:
+          $ref: '#/components/responses/NotFound'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/chatbots/{chatbotId}/knowledge-base:
+    get:
+      summary: Get chatbot's knowledge base
+      description: Retrieve all documents linked to a chatbot
+      tags: [Knowledge Base]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: chatbotId
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: Page number for pagination
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Number of items per page
+        - in: query
+          name: isActive
+          schema:
+            type: boolean
+          description: Filter by active status
+        - in: query
+          name: priority
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10
+          description: Filter by priority level
+        - in: query
+          name: search
+          schema:
+            type: string
+            maxLength: 255
+          description: Search in document title or description
+      responses:
+        200:
+          description: Knowledge base retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          documents:
+                            type: array
+                            items:
+                              allOf:
+                                - $ref: '#/components/schemas/ChatbotDocument'
+                                - type: object
+                                  properties:
+                                    document:
+                                      $ref: '#/components/schemas/LibraryDocumentSummary'
+                          pagination:
+                            $ref: '#/components/schemas/Pagination'
+                          stats:
+                            type: object
+                            properties:
+                              totalDocuments:
+                                type: integer
+                              activeDocuments:
+                                type: integer
+                              totalVectors:
+                                type: integer
+                              averagePriority:
+                                type: number
+        404:
+          $ref: '#/components/responses/NotFound'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/chatbots/{chatbotId}/knowledge-base/{linkId}:
+    put:
+      summary: Update document link settings
+      description: Update the link configuration between a chatbot and document
+      tags: [Knowledge Base]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: chatbotId
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+        - in: path
+          name: linkId
+          required: true
+          schema:
+            type: string
+          description: Link ID (from ChatbotDocument table)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                priority:
+                  type: integer
+                  minimum: 1
+                  maximum: 10
+                  description: Priority level (1-10, higher = more important)
+                  example: 8
+                isActive:
+                  type: boolean
+                  description: Whether this document is active for the chatbot
+                  example: true
+                config:
+                  type: object
+                  description: Chatbot-specific configuration
+                  properties:
+                    searchWeight:
+                      type: number
+                      minimum: 0
+                      maximum: 2
+                      description: Weight for search relevance
+                    contextLimit:
+                      type: integer
+                      minimum: 1
+                      maximum: 10
+                      description: Max chunks to include in context
+                  example:
+                    searchWeight: 1.5
+                    contextLimit: 8
+      responses:
+        200:
+          description: Link updated successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          link:
+                            $ref: '#/components/schemas/ChatbotDocument'
+        400:
+          $ref: '#/components/responses/BadRequest'
+        404:
+          $ref: '#/components/responses/NotFound'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/chatbots/{chatbotId}/knowledge-base/{documentId}:
+    delete:
+      summary: Unlink document from chatbot
+      description: Remove the link between a chatbot and document
+      tags: [Knowledge Base]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: chatbotId
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+        - in: path
+          name: documentId
+          required: true
+          schema:
+            type: string
+          description: Document ID
+      responses:
+        200:
+          description: Document unlinked successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          chatbotId:
+                            type: string
+                          documentId:
+                            type: string
+                          unlinkedAt:
+                            type: string
+                            format: date-time
+        404:
+          $ref: '#/components/responses/NotFound'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/chatbots/{chatbotId}/knowledge-base/unlink:
+    delete:
+      summary: Unlink multiple documents from chatbot (bulk)
+      description: Remove multiple documents from a chatbot's knowledge base
+      tags: [Knowledge Base]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: chatbotId
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                documentIds:
+                  type: array
+                  items:
+                    type: string
+                  description: Array of document IDs to unlink
+                  example: ["doc_123", "doc_456"]
+                linkIds:
+                  type: array
+                  items:
+                    type: string
+                  description: Array of link IDs to remove (alternative to documentIds)
+                  example: ["link_789", "link_012"]
+              oneOf:
+                - required: [documentIds]
+                - required: [linkIds]
+            examples:
+              unlink_by_documents:
+                summary: Unlink by document IDs
+                value:
+                  documentIds: ["doc_clp1234567890abcdef", "doc_clp0987654321fedcba"]
+              unlink_by_links:
+                summary: Unlink by link IDs
+                value:
+                  linkIds: ["link_clp1111111111111111", "link_clp2222222222222222"]
+      responses:
+        200:
+          description: Documents unlinked successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          chatbotId:
+                            type: string
+                          unlinkedCount:
+                            type: integer
+                          unlinkedDocuments:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                documentId:
+                                  type: string
+                                linkId:
+                                  type: string
+                                unlinkedAt:
+                                  type: string
+                                  format: date-time
+        400:
+          $ref: '#/components/responses/BadRequest'
+        404:
+          $ref: '#/components/responses/NotFound'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/chatbots/{chatbotId}/knowledge-base/search:
+    post:
+      summary: Search chatbot's knowledge base
+      description: Search for relevant content in the chatbot's linked documents
+      tags: [Knowledge Base]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: chatbotId
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - query
+              properties:
+                query:
+                  type: string
+                  minLength: 1
+                  maxLength: 1000
+                  description: Search query
+                  example: "How to install the product?"
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 20
+                  default: 5
+                  description: Number of results to return
+                threshold:
+                  type: number
+                  minimum: 0
+                  maximum: 1
+                  default: 0.7
+                  description: Minimum similarity score (0-1)
+                includeMetadata:
+                  type: boolean
+                  default: false
+                  description: Include chunk metadata in results
+      responses:
+        200:
+          description: Search completed successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          results:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                content:
+                                  type: string
+                                  description: Relevant text chunk
+                                score:
+                                  type: number
+                                  description: Similarity score (0-1)
+                                documentId:
+                                  type: string
+                                  description: Source document ID
+                                documentTitle:
+                                  type: string
+                                  description: Source document title
+                                chunkIndex:
+                                  type: integer
+                                  description: Chunk position in document
+                                metadata:
+                                  type: object
+                                  description: Additional chunk metadata (if requested)
+                          query:
+                            type: string
+                            description: Original search query
+                          totalResults:
+                            type: integer
+                            description: Total matching chunks found
+                          searchTime:
+                            type: number
+                            description: Search execution time in milliseconds
+        400:
+          $ref: '#/components/responses/BadRequest'
+        404:
+          $ref: '#/components/responses/NotFound'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+components:
+  schemas:
+    ChatbotDocument:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "link_clp1234567890abcdef"
+        chatbotId:
+          type: string
+          example: "chatbot_clp1234567890abcdef"
+        documentId:
+          type: string
+          example: "doc_clp1234567890abcdef"
+        priority:
+          type: integer
+          minimum: 1
+          maximum: 10
+          example: 7
+        isActive:
+          type: boolean
+          example: true
+        config:
+          type: object
+          properties:
+            searchWeight:
+              type: number
+              example: 1.2
+            contextLimit:
+              type: integer
+              example: 6
+          example:
+            searchWeight: 1.2
+            contextLimit: 6
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    LibraryDocumentSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "doc_clp1234567890abcdef"
+        title:
+          type: string
+          example: "Product Manual v2.0"
+        description:
+          type: string
+          nullable: true
+          example: "Complete product documentation"
+        originalName:
+          type: string
+          example: "manual-v2.pdf"
+        fileSize:
+          type: integer
+          example: 3145728
+        status:
+          type: string
+          enum: [UPLOADED, PROCESSING, COMPLETED, FAILED]
+          example: "COMPLETED"
+        tags:
+          type: array
+          items:
+            type: string
+          example: ["manual", "v2.0"]
+        vectorCount:
+          type: integer
+          nullable: true
+          example: 67
+        embeddingModel:
+          type: string
+          nullable: true
+          example: "text-embedding-ada-002"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 20
+        total:
+          type: integer
+          example: 45
+        pages:
+          type: integer
+          example: 3
+
+  responses:
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    
+    InternalServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'

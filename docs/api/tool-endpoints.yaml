@@ -1,0 +1,706 @@
+# Tool Management API Endpoints
+# This file contains the OpenAPI documentation for tool management endpoints
+
+paths:
+  /api/v1/tools:
+    get:
+      summary: List user's tools
+      description: Retrieve a paginated list of tools available to the user (custom tools only)
+      tags: [Tools]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: Page number for pagination
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Number of items per page
+        - in: query
+          name: category
+          schema:
+            type: string
+            enum: [CUSTOM, EXTERNAL]
+          description: Filter by tool category
+        - in: query
+          name: search
+          schema:
+            type: string
+            maxLength: 100
+          description: Search in tool name, display name, or description
+        - in: query
+          name: includePublic
+          schema:
+            type: string
+            enum: [true, false]
+            default: true
+          description: Include public tools from other users
+      responses:
+        200:
+          description: Tools retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          tools:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/Tool'
+                          pagination:
+                            $ref: '#/components/schemas/Pagination'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+    post:
+      summary: Create a new custom tool
+      description: Create a new custom tool with specified configuration and schema
+      tags: [Tools]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToolCreateRequest'
+            examples:
+              custom_api_tool:
+                summary: Custom API integration tool
+                value:
+                  name: "get_company_info"
+                  displayName: "Get Company Information"
+                  description: "Fetches company information from internal CRM system"
+                  category: "CUSTOM"
+                  schema:
+                    type: "object"
+                    properties:
+                      company_id:
+                        type: "string"
+                        description: "Company ID in CRM system"
+                      include_contacts:
+                        type: "boolean"
+                        description: "Include contact information"
+                        default: false
+                    required: ["company_id"]
+                  config:
+                    timeout: 15
+                    retries: 2
+              external_webhook_tool:
+                summary: External webhook tool
+                value:
+                  name: "notify_slack"
+                  displayName: "Send Slack Notification"
+                  description: "Send notification to Slack channel via webhook"
+                  category: "EXTERNAL"
+                  endpoint: "https://hooks.slack.com/services/YOUR/WEBHOOK/URL"
+                  method: "POST"
+                  schema:
+                    type: "object"
+                    properties:
+                      message:
+                        type: "string"
+                        description: "Message to send"
+                      channel:
+                        type: "string"
+                        description: "Slack channel name"
+                        default: "#general"
+                    required: ["message"]
+                  headers:
+                    Content-Type: "application/json"
+                  timeout: 10
+      responses:
+        201:
+          description: Tool created successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Tool'
+        400:
+          description: Validation error or tool already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                validation_error:
+                  summary: Validation error
+                  value:
+                    success: false
+                    message: "Validation error"
+                    code: "VALIDATION_ERROR"
+                    details:
+                      field: "name"
+                      message: "Tool name must start with a letter and contain only letters, numbers, and underscores"
+                tool_exists:
+                  summary: Tool already exists
+                  value:
+                    success: false
+                    message: "Tool with name 'get_company_info' already exists"
+                    code: "TOOL_ALREADY_EXISTS"
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+
+  /api/v1/tools/{toolId}:
+    get:
+      summary: Get tool details
+      description: Retrieve detailed information about a specific tool
+      tags: [Tools]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: toolId
+          required: true
+          schema:
+            type: string
+          description: Tool ID
+          example: "tool_clp1234567890abcdef"
+      responses:
+        200:
+          description: Tool retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Tool'
+        404:
+          description: Tool not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: "Tool not found"
+                code: "TOOL_NOT_FOUND"
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+    put:
+      summary: Update tool
+      description: Update an existing custom tool
+      tags: [Tools]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: toolId
+          required: true
+          schema:
+            type: string
+          description: Tool ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToolUpdateRequest'
+            examples:
+              update_description:
+                summary: Update tool description and config
+                value:
+                  displayName: "Enhanced Company Information Tool"
+                  description: "Fetches comprehensive company information including contacts and recent activities"
+                  config:
+                    timeout: 20
+                    retries: 3
+                    cache_duration: 300
+              update_schema:
+                summary: Update tool schema
+                value:
+                  schema:
+                    type: "object"
+                    properties:
+                      company_id:
+                        type: "string"
+                        description: "Company ID in CRM system"
+                      include_contacts:
+                        type: "boolean"
+                        description: "Include contact information"
+                        default: false
+                      include_activities:
+                        type: "boolean"
+                        description: "Include recent activities"
+                        default: false
+                    required: ["company_id"]
+      responses:
+        200:
+          description: Tool updated successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Tool'
+        400:
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        404:
+          description: Tool not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+    delete:
+      summary: Delete tool
+      description: Delete a custom tool. Tool must not be attached to any chatbots.
+      tags: [Tools]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: toolId
+          required: true
+          schema:
+            type: string
+          description: Tool ID
+      responses:
+        200:
+          description: Tool deleted successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          toolId:
+                            type: string
+                            example: "tool_clp1234567890abcdef"
+        400:
+          description: Tool is in use or cannot be deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                tool_in_use:
+                  summary: Tool is attached to chatbots
+                  value:
+                    success: false
+                    message: "Cannot delete tool. It is currently attached to 3 chatbot(s). Please detach it first."
+                    code: "TOOL_IN_USE"
+                builtin_tool:
+                  summary: Cannot delete tool
+                  value:
+                    success: false
+                    message: "Built-in tools cannot be deleted"
+                    code: "BUILTIN_TOOL_DELETE_FORBIDDEN"
+        404:
+          description: Tool not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/tools/{toolId}/test:
+    post:
+      summary: Test tool execution
+      description: Test a tool with provided parameters to verify it works correctly
+      tags: [Tools]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: toolId
+          required: true
+          schema:
+            type: string
+          description: Tool ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Test parameters matching the tool's schema
+              example:
+                location: "San Francisco, CA"
+                unit: "celsius"
+            examples:
+              weather_tool_test:
+                summary: Test weather tool
+                value:
+                  location: "New York, NY"
+                  unit: "fahrenheit"
+              email_tool_test:
+                summary: Test email tool
+                value:
+                  to: "test@example.com"
+                  subject: "Test Email"
+                  body: "This is a test email from the chatbot tool system"
+              custom_tool_test:
+                summary: Test custom CRM tool
+                value:
+                  company_id: "COMP-12345"
+                  include_contacts: true
+      responses:
+        200:
+          description: Tool test completed
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          success:
+                            type: boolean
+                            description: Whether the tool executed successfully
+                          tool:
+                            type: string
+                            description: Tool name that was tested
+                          parameters:
+                            type: object
+                            description: Parameters used for testing
+                          result:
+                            type: object
+                            description: Tool execution result (for successful tests)
+                          error:
+                            type: string
+                            description: Error message (for failed tests)
+                          executedAt:
+                            type: string
+                            format: date-time
+                            description: When the test was executed
+              examples:
+                successful_test:
+                  summary: Successful tool test
+                  value:
+                    success: true
+                    message: "Tool test completed"
+                    data:
+                      success: true
+                      tool: "get_weather"
+                      parameters:
+                        location: "New York, NY"
+                        unit: "fahrenheit"
+                      result:
+                        temperature: 72
+                        condition: "Partly Cloudy"
+                        humidity: 65
+                        wind_speed: 8
+                      executedAt: "2023-12-01T10:30:00.000Z"
+                failed_test:
+                  summary: Failed tool test
+                  value:
+                    success: true
+                    message: "Tool test completed"
+                    data:
+                      success: false
+                      tool: "send_email"
+                      parameters:
+                        to: "invalid-email"
+                        subject: "Test"
+                        body: "Test message"
+                      error: "Invalid email address format"
+                      executedAt: "2023-12-01T10:30:00.000Z"
+        404:
+          description: Tool not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+components:
+  schemas:
+    Tool:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "tool_clp1234567890abcdef"
+        name:
+          type: string
+          example: "get_weather"
+          description: "Unique tool identifier (used in function calls)"
+        displayName:
+          type: string
+          example: "Get Weather Information"
+          description: "Human-readable tool name"
+        description:
+          type: string
+          example: "Fetches current weather information for a specific location"
+        category:
+          type: string
+          enum: [CUSTOM, EXTERNAL]
+          example: "CUSTOM"
+          description: "Tool category"
+        schema:
+          type: object
+          description: "OpenAI function calling schema"
+          example:
+            type: "object"
+            properties:
+              location:
+                type: "string"
+                description: "The city and state/country"
+              unit:
+                type: "string"
+                enum: ["celsius", "fahrenheit"]
+                default: "celsius"
+            required: ["location"]
+        config:
+          type: object
+          description: "Tool-specific configuration"
+          example:
+            requiresApiKey: true
+            apiKeyName: "OPENWEATHER_API_KEY"
+            rateLimit: 100
+            timeout: 10
+        endpoint:
+          type: string
+          nullable: true
+          format: uri
+          example: "https://api.example.com/webhook"
+          description: "API endpoint (for external tools)"
+        method:
+          type: string
+          nullable: true
+          enum: [GET, POST, PUT, PATCH, DELETE]
+          example: "POST"
+          description: "HTTP method (for external tools)"
+        headers:
+          type: object
+          description: "Custom headers (for external tools)"
+          example:
+            Content-Type: "application/json"
+            Authorization: "Bearer token"
+        timeout:
+          type: integer
+          example: 30
+          description: "Timeout in seconds"
+        isActive:
+          type: boolean
+          example: true
+          description: "Whether the tool is active"
+        isPublic:
+          type: boolean
+          example: false
+          description: "Whether other users can use this tool"
+        userId:
+          type: string
+          example: "user_123"
+          description: "Tool owner"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    ToolCreateRequest:
+      type: object
+      required: [name, displayName, description, category, schema]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: '^[a-zA-Z][a-zA-Z0-9_]*$'
+          example: "get_company_info"
+          description: "Unique tool name (letters, numbers, underscores only, must start with letter)"
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: "Get Company Information"
+          description: "Human-readable tool name"
+        description:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          example: "Fetches company information from internal CRM system"
+          description: "Tool description"
+        category:
+          type: string
+          enum: [CUSTOM, EXTERNAL]
+          example: "CUSTOM"
+          description: "Tool category"
+        schema:
+          type: object
+          description: "OpenAI function calling schema"
+          example:
+            type: "object"
+            properties:
+              company_id:
+                type: "string"
+                description: "Company ID in CRM system"
+            required: ["company_id"]
+        config:
+          type: object
+          default: {}
+          description: "Tool-specific configuration"
+          example:
+            timeout: 15
+            retries: 2
+        endpoint:
+          type: string
+          format: uri
+          description: "API endpoint (required for EXTERNAL tools)"
+          example: "https://api.example.com/companies"
+        method:
+          type: string
+          enum: [GET, POST, PUT, PATCH, DELETE]
+          default: "POST"
+          description: "HTTP method (for EXTERNAL tools)"
+        headers:
+          type: object
+          default: {}
+          description: "Custom headers (for EXTERNAL tools)"
+          example:
+            Content-Type: "application/json"
+            Authorization: "Bearer your-api-key"
+        timeout:
+          type: integer
+          minimum: 1
+          maximum: 300
+          default: 30
+          description: "Timeout in seconds"
+        isPublic:
+          type: boolean
+          default: false
+          description: "Allow other users to use this tool"
+
+    ToolUpdateRequest:
+      type: object
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: "Human-readable tool name"
+        description:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: "Tool description"
+        schema:
+          type: object
+          description: "OpenAI function calling schema"
+        config:
+          type: object
+          description: "Tool-specific configuration"
+        endpoint:
+          type: string
+          format: uri
+          description: "API endpoint (for external tools)"
+        method:
+          type: string
+          enum: [GET, POST, PUT, PATCH, DELETE]
+          description: "HTTP method (for external tools)"
+        headers:
+          type: object
+          description: "Custom headers (for external tools)"
+        timeout:
+          type: integer
+          minimum: 1
+          maximum: 300
+          description: "Timeout in seconds"
+        isActive:
+          type: boolean
+          description: "Whether the tool is active"
+        isPublic:
+          type: boolean
+          description: "Allow other users to use this tool"
+
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 20
+        total:
+          type: integer
+          example: 45
+        pages:
+          type: integer
+          example: 3
+
+  responses:
+    UnauthorizedError:
+      description: Authentication failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            message: "Invalid or missing API key"
+            code: "UNAUTHORIZED_ERROR"
+
+    InternalServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            message: "Internal server error"
+            code: "INTERNAL_SERVER_ERROR"

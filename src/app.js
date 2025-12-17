@@ -1,0 +1,721 @@
+/**
+ * Main Application Entry Point
+ * Chatbot Microservice with Express.js
+ */
+
+const express = require('express');
+const cors = require('cors');
+const helmet = require('helmet');
+const compression = require('compression');
+const morgan = require('morgan');
+const { createServer } = require('http');
+const { Server } = require('socket.io');
+
+// Import configurations and utilities
+const config = require('./config/app');
+const prismaManager = require('./config/prisma');
+const redisManager = require('./config/redis');
+const langchainManager = require('./config/langchain');
+const supabaseManager = require('./config/supabase');
+const queueManager = require('./config/queue');
+const documentWorker = require('./workers/documentWorker');
+const { swaggerSpec, swaggerUi, swaggerUiOptions } = require('./config/swagger');
+const logger = require('./utils/logger');
+const { HTTP_STATUS, MESSAGES } = require('./utils/constants');
+const { createApiResponse, createErrorResponse } = require('./utils/helpers');
+
+// Import middleware
+const { requestLogger } = require('./gateway/middleware/requestLogger');
+const { corsHandler } = require('./gateway/middleware/corsHandler');
+const { rateLimiter } = require('./gateway/middleware/rateLimiter');
+
+class ChatbotMicroservice {
+  constructor() {
+    this.app = express();
+    this.server = null;
+    this.io = null;
+    this.isInitialized = false;
+  }
+
+  /**
+   * Initialize the microservice
+   */
+  async initialize() {
+    try {
+      logger.info('🚀 Starting Chatbot Microservice...');
+      
+      // Initialize database connections
+      await this.initializePrisma();
+      
+      // Initialize Redis (optional)
+      await this.initializeRedis();
+      
+      // Initialize LangChain
+      await this.initializeLangChain();
+      
+      // Initialize Supabase Storage
+      await this.initializeSupabase();
+      
+      // Initialize Job Queues
+      await this.initializeQueues();
+      
+      // Start Background Workers
+      await this.startWorkers();
+      
+      // Setup Express application
+      this.setupExpress();
+      
+      // Setup Socket.IO
+      this.setupSocketIO();
+      
+      // Setup routes
+      this.setupRoutes();
+      
+      // Setup error handling
+      this.setupErrorHandling();
+      
+      this.isInitialized = true;
+      logger.info('✅ Microservice initialized successfully');
+      
+    } catch (error) {
+      logger.error('❌ Failed to initialize microservice:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Initialize Prisma database connection
+   */
+  async initializePrisma() {
+    try {
+      await prismaManager.connect();
+      
+      // Run health check
+      const healthCheck = await prismaManager.healthCheck();
+      if (!healthCheck.healthy) {
+        throw new Error(`Database health check failed: ${healthCheck.error}`);
+      }
+      
+    } catch (error) {
+      logger.error('Prisma initialization failed:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Initialize Redis connection (optional)
+   */
+  async initializeRedis() {
+    try {
+      await redisManager.connect();
+    } catch (error) {
+      logger.warn('Redis initialization failed, continuing without Redis:', error);
+      // Don't throw error - Redis is optional
+    }
+  }
+
+  /**
+   * Initialize LangChain components
+   */
+  async initializeLangChain() {
+    try {
+      await langchainManager.initialize();
+      logger.info('✅ LangChain initialized successfully');
+    } catch (error) {
+      logger.warn('⚠️  LangChain initialization failed:', error.message);
+      logger.warn('⚠️  Continuing without LangChain - AI features will be limited');
+      // Don't throw error - continue without AI features
+    }
+  }
+
+  /**
+   * Initialize Supabase Storage
+   */
+  async initializeSupabase() {
+    try {
+      supabaseManager.initialize();
+      
+      // Create bucket if it doesn't exist
+      await supabaseManager.createBucketIfNotExists();
+      
+      logger.info('✅ Supabase Storage initialized successfully');
+    } catch (error) {
+      logger.warn('⚠️  Supabase Storage initialization failed:', error.message);
+      logger.warn('⚠️  Continuing without Supabase - document upload will be disabled');
+      // Don't throw error - continue without storage features
+    }
+  }
+
+  /**
+   * Initialize Job Queues
+   */
+  async initializeQueues() {
+    try {
+      await queueManager.initialize();
+      logger.info('✅ Job queues initialized successfully');
+    } catch (error) {
+      logger.warn('⚠️  Job queue initialization failed:', error.message);
+      logger.warn('⚠️  Continuing without job queues - background processing will be disabled');
+      // Don't throw error - continue without background processing
+    }
+  }
+
+  /**
+   * Start Background Workers
+   */
+  async startWorkers() {
+    try {
+      await documentWorker.start();
+      logger.info('✅ Background workers started successfully');
+    } catch (error) {
+      logger.warn('⚠️  Worker initialization failed:', error.message);
+      logger.warn('⚠️  Continuing without workers - documents will not be processed');
+      // Don't throw error - continue without background processing
+    }
+  }
+
+  /**
+   * Setup Express application middleware
+   */
+  setupExpress() {
+    // Trust proxy for accurate IP addresses
+    this.app.set('trust proxy', 1);
+
+    // Security middleware
+    this.app.use(helmet({
+      contentSecurityPolicy: false, // Disable for widget embedding
+      crossOriginEmbedderPolicy: false, // Allow embedding
+    }));
+
+    // CORS configuration
+    this.app.use(corsHandler);
+
+    // Compression middleware
+    this.app.use(compression());
+
+    // Request logging
+    if (config.isDevelopment()) {
+      this.app.use(morgan('dev'));
+    }
+    this.app.use(requestLogger);
+
+    // Body parsing middleware with error handling
+    this.app.use(express.json({ 
+      limit: '10mb',
+      verify: (req, res, buf) => {
+        req.rawBody = buf;
+      }
+    }));
+    this.app.use(express.urlencoded({ 
+      extended: true, 
+      limit: '10mb' 
+    }));
+
+    // JSON parsing error handler
+    this.app.use((error, req, res, next) => {
+      if (error instanceof SyntaxError && error.status === 400 && 'body' in error) {
+        logger.error('JSON Parsing Error:', {
+          message: error.message,
+          method: req.method,
+          url: req.url,
+          contentType: req.get('Content-Type'),
+          contentLength: req.get('Content-Length')
+        });
+        
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid JSON format. Please check for unescaped characters, newlines, or special characters in your request.',
+          code: 'INVALID_JSON',
+          details: {
+            error: 'JSON parsing failed',
+            hint: 'Make sure to escape newlines (\\n), quotes (\"), and other special characters in JSON strings'
+          },
+          timestamp: new Date().toISOString()
+        });
+      }
+      next(error);
+    });
+
+    // Rate limiting (applied to API routes only)
+    this.app.use('/api', rateLimiter);
+
+    // Static files for widget assets
+    this.app.use('/widget', express.static('public', {
+      maxAge: config.widget.cacheTtl * 1000,
+      etag: true,
+    }));
+
+    logger.info('✅ Express middleware configured');
+  }
+
+  /**
+   * Setup Socket.IO for real-time communication
+   */
+  setupSocketIO() {
+    this.server = createServer(this.app);
+    
+    this.io = new Server(this.server, {
+      cors: {
+        origin: config.security.allowedOrigins,
+        methods: ['GET', 'POST'],
+        credentials: true,
+      },
+      transports: ['websocket', 'polling'],
+    });
+
+    // Socket.IO connection handling will be added later
+    this.io.on('connection', (socket) => {
+      logger.info('Socket.IO client connected:', socket.id);
+      
+      socket.on('disconnect', () => {
+        logger.info('Socket.IO client disconnected:', socket.id);
+      });
+    });
+
+    logger.info('✅ Socket.IO configured');
+  }
+
+  /**
+   * Setup application routes
+   */
+  setupRoutes() {
+    // API Documentation
+    this.app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, swaggerUiOptions));
+    this.app.get('/api/docs.json', (req, res) => {
+      res.setHeader('Content-Type', 'application/json');
+      res.send(swaggerSpec);
+    });
+
+    // Health check endpoint
+    this.app.get('/health', this.healthCheck.bind(this));
+    
+    // API version endpoint
+    this.app.get('/version', this.versionInfo.bind(this));
+    
+    // API routes
+    const chatbotRoutes = require('./modules/chatbot/routes/chatbotRoutes');
+    this.app.use('/api/v1/chatbots', chatbotRoutes);
+    
+    const chatRoutes = require('./modules/chat/routes/chatRoutes');
+    this.app.use('/api/v1/chat', chatRoutes);
+    
+    // Document Library routes
+    const libraryRoutes = require('./modules/library/routes/libraryRoutes');
+    this.app.use('/api/v1/library', libraryRoutes);
+    
+    // Knowledge Base routes (for linking documents to chatbots)
+    const knowledgeBaseRoutes = require('./modules/library/routes/knowledgeBaseRoutes');
+    this.app.use('/api/v1/chatbots', knowledgeBaseRoutes);
+    
+    // Widget routes (public API for embedded chatbots)
+    const widgetRoutes = require('./modules/widget/routes/widgetRoutes');
+    this.app.use('/api/v1/widget', widgetRoutes);
+    
+    // Tool management routes
+    const toolRoutes = require('./modules/tools/routes/toolRoutes');
+    this.app.use('/api/v1/tools', toolRoutes);
+    
+    // Chatbot-tool integration routes
+    const chatbotToolRoutes = require('./modules/tools/routes/chatbotToolRoutes');
+    this.app.use('/api/v1/chatbots', chatbotToolRoutes);
+    
+    // Additional routes will be added here as we build modules
+    // this.app.use('/api/v1/analytics', analyticsRoutes);
+
+    // 404 handler for API routes
+    this.app.use('/api/*', (req, res) => {
+      res.status(HTTP_STATUS.NOT_FOUND).json(
+        createErrorResponse(MESSAGES.NOT_FOUND, 'ROUTE_NOT_FOUND')
+      );
+    });
+
+    /**
+     * @swagger
+     * /:
+     *   get:
+     *     summary: Service status endpoint
+     *     description: Returns basic information about the running microservice
+     *     tags: [System]
+     *     security: []
+     *     responses:
+     *       200:
+     *         description: Service information retrieved successfully
+     *         content:
+     *           application/json:
+     *             schema:
+     *               allOf:
+     *                 - $ref: '#/components/schemas/SuccessResponse'
+     *                 - type: object
+     *                   properties:
+     *                     data:
+     *                       type: object
+     *                       properties:
+     *                         service:
+     *                           type: string
+     *                           example: chatbot-microservice
+     *                         version:
+     *                           type: string
+     *                           example: "1.0.0"
+     *                         environment:
+     *                           type: string
+     *                           example: development
+     *                         documentation:
+     *                           type: string
+     *                           example: http://localhost:3000/api/docs
+     */
+    this.app.get('/', (req, res) => {
+      res.json(createApiResponse(true, 'Chatbot Microservice is running', {
+        service: 'chatbot-microservice',
+        version: '1.0.0',
+        environment: config.server.env,
+        timestamp: new Date().toISOString(),
+        documentation: `http://localhost:${config.server.port}/api/docs`,
+      }));
+    });
+
+    logger.info('✅ Routes configured');
+  }
+
+  /**
+   * Setup error handling middleware
+   */
+  setupErrorHandling() {
+    // Handle 404 for non-API routes
+    this.app.use('*', (req, res) => {
+      res.status(HTTP_STATUS.NOT_FOUND).json(
+        createErrorResponse(MESSAGES.NOT_FOUND, 'ROUTE_NOT_FOUND')
+      );
+    });
+
+    // Global error handler
+    this.app.use((error, req, res, next) => {
+      logger.logError(error, {
+        method: req.method,
+        url: req.originalUrl,
+        ip: req.ip,
+        userAgent: req.get('User-Agent'),
+      });
+
+      // Handle specific error types
+      if (error.name === 'ValidationError') {
+        return res.status(HTTP_STATUS.BAD_REQUEST).json(
+          createErrorResponse(MESSAGES.VALIDATION_ERROR, 'VALIDATION_ERROR', error.details)
+        );
+      }
+
+      if (error.name === 'UnauthorizedError') {
+        return res.status(HTTP_STATUS.UNAUTHORIZED).json(
+          createErrorResponse(MESSAGES.UNAUTHORIZED, 'UNAUTHORIZED_ERROR')
+        );
+      }
+
+      if (error.code === 'LIMIT_FILE_SIZE') {
+        return res.status(HTTP_STATUS.BAD_REQUEST).json(
+          createErrorResponse('File too large', 'FILE_TOO_LARGE')
+        );
+      }
+
+      // Default error response
+      const statusCode = error.statusCode || HTTP_STATUS.INTERNAL_SERVER_ERROR;
+      const message = config.isProduction() ? MESSAGES.INTERNAL_ERROR : error.message;
+      
+      res.status(statusCode).json(
+        createErrorResponse(message, 'INTERNAL_ERROR')
+      );
+    });
+
+    logger.info('✅ Error handling configured');
+  }
+
+  /**
+   * @swagger
+   * /health:
+   *   get:
+   *     summary: Health check endpoint
+   *     description: Returns the health status of the microservice and all connected services
+   *     tags: [System]
+   *     security: []
+   *     responses:
+   *       200:
+   *         description: Service is healthy
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               properties:
+   *                 status:
+   *                   type: string
+   *                   example: healthy
+   *                 timestamp:
+   *                   type: string
+   *                   format: date-time
+   *                 uptime:
+   *                   type: number
+   *                   example: 3600.5
+   *                 version:
+   *                   type: string
+   *                   example: "1.0.0"
+   *                 environment:
+   *                   type: string
+   *                   example: development
+   *                 services:
+   *                   type: object
+   *                   properties:
+   *                     database:
+   *                       type: boolean
+   *                       example: true
+   *                     redis:
+   *                       type: boolean
+   *                       example: true
+   *                     databaseStats:
+   *                       type: object
+   *                       properties:
+   *                         connected:
+   *                           type: boolean
+   *                         connectionInfo:
+   *                           type: object
+   *                         tableCount:
+   *                           type: number
+   *       503:
+   *         description: Service is unhealthy
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/ErrorResponse'
+   */
+  async healthCheck(req, res) {
+    try {
+      const health = {
+        status: 'healthy',
+        timestamp: new Date().toISOString(),
+        uptime: process.uptime(),
+        version: '1.0.0',
+        environment: config.server.env,
+        services: {
+          database: prismaManager.isHealthy(),
+          redis: redisManager.isHealthy(),
+          langchain: langchainManager.isInitialized,
+          supabase: supabaseManager.isInitialized,
+          queues: queueManager.isInitialized,
+          workers: documentWorker.isRunning,
+        },
+      };
+
+      // Add detailed service information
+      if (prismaManager.isHealthy()) {
+        const dbStats = await prismaManager.getStats();
+        health.services.databaseStats = dbStats;
+      }
+
+      if (redisManager.isHealthy()) {
+        const redisStats = await redisManager.getStats();
+        health.services.redisStats = redisStats;
+      }
+
+      if (langchainManager.isInitialized) {
+        const langchainHealth = await langchainManager.healthCheck();
+        health.services.langchainStats = langchainHealth;
+      }
+
+      if (supabaseManager.isInitialized) {
+        const supabaseHealth = await supabaseManager.healthCheck();
+        health.services.supabaseStats = supabaseHealth;
+      }
+
+      if (queueManager.isInitialized) {
+        const queueHealth = await queueManager.healthCheck();
+        health.services.queueStats = queueHealth;
+      }
+
+      if (documentWorker.isRunning) {
+        const workerStatus = await documentWorker.getStatus();
+        health.services.workerStats = workerStatus;
+      }
+
+      // Determine overall health status
+      const isHealthy = health.services.database; // Redis is optional
+      health.status = isHealthy ? 'healthy' : 'unhealthy';
+
+      const statusCode = isHealthy ? HTTP_STATUS.OK : HTTP_STATUS.SERVICE_UNAVAILABLE;
+      
+      res.status(statusCode).json(health);
+      
+    } catch (error) {
+      logger.error('Health check error:', error);
+      res.status(HTTP_STATUS.SERVICE_UNAVAILABLE).json({
+        status: 'unhealthy',
+        timestamp: new Date().toISOString(),
+        error: 'Health check failed',
+      });
+    }
+  }
+
+  /**
+   * @swagger
+   * /version:
+   *   get:
+   *     summary: Get service version information
+   *     description: Returns version details of the microservice and runtime environment
+   *     tags: [System]
+   *     security: []
+   *     responses:
+   *       200:
+   *         description: Version information retrieved successfully
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               properties:
+   *                 service:
+   *                   type: string
+   *                   example: chatbot-microservice
+   *                 version:
+   *                   type: string
+   *                   example: "1.0.0"
+   *                 apiVersion:
+   *                   type: string
+   *                   example: v1
+   *                 environment:
+   *                   type: string
+   *                   example: development
+   *                 nodeVersion:
+   *                   type: string
+   *                   example: v22.16.0
+   *                 timestamp:
+   *                   type: string
+   *                   format: date-time
+   */
+  versionInfo(req, res) {
+    res.json({
+      service: 'chatbot-microservice',
+      version: '1.0.0',
+      apiVersion: config.server.apiVersion,
+      environment: config.server.env,
+      nodeVersion: process.version,
+      timestamp: new Date().toISOString(),
+    });
+  }
+
+  /**
+   * Start the server
+   */
+  async start() {
+    try {
+      if (!this.isInitialized) {
+        await this.initialize();
+      }
+
+      const port = config.server.port;
+      
+      this.server.listen(port, () => {
+        logger.info(`🚀 Chatbot Microservice started successfully`);
+        logger.info(`📊 Environment: ${config.server.env}`);
+        logger.info(`🌐 Server running on port ${port}`);
+        logger.info(`🔗 Health check: http://localhost:${port}/health`);
+        logger.info(`📖 API docs: http://localhost:${port}/api/docs`);
+        
+        if (config.widget.cdnUrl) {
+          logger.info(`🎨 Widget CDN: ${config.widget.cdnUrl}`);
+        }
+      });
+
+      // Graceful shutdown handling
+      this.setupGracefulShutdown();
+      
+    } catch (error) {
+      logger.error('❌ Failed to start server:', error);
+      process.exit(1);
+    }
+  }
+
+  /**
+   * Setup graceful shutdown handling
+   */
+  setupGracefulShutdown() {
+    const gracefulShutdown = async (signal) => {
+      logger.info(`Received ${signal}, starting graceful shutdown...`);
+      
+      try {
+        // Close server
+        if (this.server) {
+          await new Promise((resolve) => {
+            this.server.close(resolve);
+          });
+          logger.info('✅ HTTP server closed');
+        }
+
+        // Close Socket.IO
+        if (this.io) {
+          this.io.close();
+          logger.info('✅ Socket.IO server closed');
+        }
+
+        // Close database connection
+        await prismaManager.disconnect();
+        
+        // Close Redis connection
+        await redisManager.disconnect();
+
+        // Stop background workers
+        if (documentWorker.isRunning) {
+          await documentWorker.stop();
+          logger.info('✅ Background workers stopped');
+        }
+
+        // Close job queues
+        if (queueManager.isInitialized) {
+          await queueManager.close();
+          logger.info('✅ Job queues closed');
+        }
+        
+        logger.info('✅ Graceful shutdown completed');
+        process.exit(0);
+        
+      } catch (error) {
+        logger.error('❌ Error during graceful shutdown:', error);
+        process.exit(1);
+      }
+    };
+
+    process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+    process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+    
+    // Handle uncaught exceptions
+    process.on('uncaughtException', (error) => {
+      logger.error('Uncaught Exception:', error);
+      gracefulShutdown('uncaughtException');
+    });
+
+    process.on('unhandledRejection', (reason, promise) => {
+      logger.error('Unhandled Rejection at:', promise, 'reason:', reason);
+      gracefulShutdown('unhandledRejection');
+    });
+  }
+
+  /**
+   * Get Express app instance
+   */
+  getApp() {
+    return this.app;
+  }
+
+  /**
+   * Get Socket.IO instance
+   */
+  getIO() {
+    return this.io;
+  }
+}
+
+// Create and export microservice instance
+const microservice = new ChatbotMicroservice();
+
+// Start the microservice if this file is run directly
+if (require.main === module) {
+  microservice.start().catch((error) => {
+    logger.error('Failed to start microservice:', error);
+    process.exit(1);
+  });
+}
+
+module.exports = microservice;

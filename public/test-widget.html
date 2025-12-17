@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chatbot Widget Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            padding: 40px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        .demo-section {
+            margin: 30px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border-left: 4px solid #007bff;
+        }
+        .demo-section h2 {
+            color: #007bff;
+            margin-top: 0;
+        }
+        .embed-code {
+            background: #2d3748;
+            color: #e2e8f0;
+            padding: 15px;
+            border-radius: 6px;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+            overflow-x: auto;
+            margin: 15px 0;
+        }
+        .note {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+            color: #856404;
+            padding: 12px;
+            border-radius: 6px;
+            margin: 15px 0;
+        }
+        .feature-list {
+            list-style: none;
+            padding: 0;
+        }
+        .feature-list li {
+            padding: 8px 0;
+            border-bottom: 1px solid #eee;
+        }
+        .feature-list li:before {
+            content: "✓";
+            color: #28a745;
+            font-weight: bold;
+            margin-right: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🤖 Chatbot Widget Demo</h1>
+        
+        <div class="demo-section">
+            <h2>Live Widget Demo</h2>
+            <p>This page demonstrates the chatbot widget in action. Look for the chat icon in the bottom-right corner!</p>
+            
+            <div class="note">
+                <strong>Note:</strong> Replace <code>CHATBOT_ID_HERE</code> in the embed code below with an actual chatbot ID from your dashboard.
+            </div>
+        </div>
+
+        <div class="demo-section">
+            <h2>Embed Code</h2>
+            <p>To add this chatbot to your website, simply copy and paste this code before the closing <code>&lt;/body&gt;</code> tag:</p>
+            
+            <div class="embed-code">
+&lt;script src="http://localhost:3000/widget/chatbot-widget.js" data-chatbot-id="cmj8639x20000v0jif9zn5vcz"&gt;&lt;/script&gt;
+            </div>
+        </div>
+
+        <div class="demo-section">
+            <h2>Widget Features</h2>
+            <ul class="feature-list">
+                <li>Responsive design that works on desktop and mobile</li>
+                <li>Customizable colors and branding</li>
+                <li>Real-time chat with AI-powered responses</li>
+                <li>Knowledge base integration with RAG</li>
+                <li>Conversation memory and context</li>
+                <li>Inactivity timeout handling</li>
+                <li>Easy integration with any website</li>
+                <li>No dependencies required</li>
+            </ul>
+        </div>
+
+        <div class="demo-section">
+            <h2>How It Works</h2>
+            <ol>
+                <li><strong>Create a Chatbot:</strong> Use the API to create and configure your chatbot</li>
+                <li><strong>Get Embed Code:</strong> Each chatbot gets a unique embed code</li>
+                <li><strong>Add to Website:</strong> Paste the embed code into your website</li>
+                <li><strong>Customize:</strong> The widget automatically loads your chatbot's configuration</li>
+                <li><strong>Chat:</strong> Visitors can interact with your AI-powered chatbot</li>
+            </ol>
+        </div>
+
+        <div class="demo-section">
+            <h2>API Endpoints</h2>
+            <ul>
+                <li><code>GET /api/v1/widget/{chatbotId}/config</code> - Get widget configuration</li>
+                <li><code>POST /api/v1/widget/{chatbotId}/chat/init</code> - Initialize chat session</li>
+                <li><code>POST /api/v1/widget/{chatbotId}/chat/message</code> - Send chat message</li>
+                <li><code>GET /widget/chatbot-widget.js</code> - Widget JavaScript file</li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- Live widget embed with your chatbot ID -->
+    <script src="http://localhost:3000/widget/chatbot-widget.js" data-chatbot-id="cmj8639x20000v0jif9zn5vcz"></script>
+</body>
+</html>

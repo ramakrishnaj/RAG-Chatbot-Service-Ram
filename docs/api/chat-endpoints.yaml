@@ -1,0 +1,297 @@
+paths:
+  /api/v1/chat/init:
+    post:
+      summary: Initialize chat session
+      description: Initialize a new chat session with a chatbot
+      tags: [Chat]
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - chatbotId
+              properties:
+                chatbotId:
+                  type: string
+                  description: ID of the chatbot to chat with
+                  example: "clm123abc456"
+                sessionId:
+                  type: string
+                  description: Optional session ID for resuming conversations
+                  example: "session_abc123"
+            examples:
+              new_session:
+                summary: New chat session
+                value:
+                  chatbotId: "clm123abc456"
+              resume_session:
+                summary: Resume existing session
+                value:
+                  chatbotId: "clm123abc456"
+                  sessionId: "session_abc123"
+      responses:
+        '200':
+          description: Chat session initialized successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          conversationId:
+                            type: string
+                            example: "conv_abc123def456"
+                          chatbot:
+                            type: object
+                            properties:
+                              id:
+                                type: string
+                                example: "clm123abc456"
+                              title:
+                                type: string
+                                example: "Customer Support Bot"
+                              agentName:
+                                type: string
+                                example: "Sarah"
+                              welcomeMessage:
+                                type: string
+                                example: "Hello! How can I help you today?"
+                              placeholderText:
+                                type: string
+                                example: "Type your message..."
+                              appearance:
+                                type: object
+                                example: {"primaryColor": "#007bff", "primaryColorHover": "#0056b3"}
+                              settings:
+                                type: object
+                                example: {"inactivityTimeout": 30, "timeZone": "UTC"}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/chat/message:
+    post:
+      summary: Send chat message
+      description: Send a message in an active conversation
+      tags: [Chat]
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - conversationId
+                - message
+              properties:
+                conversationId:
+                  type: string
+                  description: ID of the conversation
+                  example: "conv_abc123def456"
+                message:
+                  type: string
+                  description: User message content
+                  minLength: 1
+                  maxLength: 1000
+                  example: "What are your business hours?"
+            examples:
+              simple_question:
+                summary: Simple question
+                value:
+                  conversationId: "conv_abc123def456"
+                  message: "What are your business hours?"
+              complex_query:
+                summary: Complex query
+                value:
+                  conversationId: "conv_abc123def456"
+                  message: "I need help with my order #12345. It was supposed to arrive yesterday but I haven't received it yet."
+      responses:
+        '200':
+          description: Message processed successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          messageId:
+                            type: string
+                            example: "msg_abc123def456"
+                          response:
+                            type: string
+                            example: "Our business hours are Monday to Friday, 9 AM to 6 PM EST. How else can I help you?"
+                          conversationId:
+                            type: string
+                            example: "conv_abc123def456"
+                          timestamp:
+                            type: string
+                            format: date-time
+                            example: "2023-12-01T10:30:00.000Z"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/chat/conversation/{conversationId}:
+    get:
+      summary: Get conversation history
+      description: Retrieve the message history for a conversation
+      tags: [Chat]
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: ID of the conversation
+          example: "conv_abc123def456"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+          description: Maximum number of messages to return
+          example: 20
+      responses:
+        '200':
+          description: Conversation history retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          conversationId:
+                            type: string
+                            example: "conv_abc123def456"
+                          chatbot:
+                            type: object
+                            properties:
+                              id:
+                                type: string
+                                example: "clm123abc456"
+                              title:
+                                type: string
+                                example: "Customer Support Bot"
+                              agentName:
+                                type: string
+                                example: "Sarah"
+                          messages:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: string
+                                  example: "msg_abc123"
+                                sender:
+                                  type: string
+                                  enum: [USER, BOT]
+                                  example: "USER"
+                                content:
+                                  type: string
+                                  example: "What are your business hours?"
+                                timestamp:
+                                  type: string
+                                  format: date-time
+                                  example: "2023-12-01T10:30:00.000Z"
+                                metadata:
+                                  type: object
+                                  example: {}
+                          stats:
+                            type: object
+                            properties:
+                              messageCount:
+                                type: integer
+                                example: 10
+                              createdAt:
+                                type: string
+                                format: date-time
+                                example: "2023-12-01T10:00:00.000Z"
+                              lastMessageAt:
+                                type: string
+                                format: date-time
+                                example: "2023-12-01T10:30:00.000Z"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/chat/conversation/{conversationId}/end:
+    post:
+      summary: End conversation
+      description: Mark a conversation as ended
+      tags: [Chat]
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: ID of the conversation to end
+          example: "conv_abc123def456"
+      responses:
+        '200':
+          description: Conversation ended successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          success:
+                            type: boolean
+                            example: true
+                          message:
+                            type: string
+                            example: "Conversation ended successfully"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'

@@ -1,0 +1,613 @@
+/**
+ * Chatbot Service
+ * Business logic for chatbot management operations
+ */
+
+const prismaManager = require('../../../config/prisma');
+const logger = require('../../../utils/logger');
+const { generateUUID } = require('../../../utils/helpers');
+const config = require('../../../config/app');
+
+class ChatbotService {
+  constructor() {
+    this.prisma = null;
+  }
+
+  /**
+   * Initialize the service
+   */
+  async initialize() {
+    this.prisma = prismaManager.getClient();
+  }
+
+  /**
+   * Create a new chatbot
+   */
+  async createChatbot(userId, chatbotData) {
+    try {
+      if (!this.prisma) await this.initialize();
+
+      // Extract the specific fields as per requirements
+      const {
+        title,                    // Chatbot Widget Title
+        agentName,               // Chatbot Agent Name
+        welcomeMessage,          // Chatbot Initial Welcome Message
+        placeholderText,         // Visitor's Field Placeholder
+        primaryColor,            // Primary Color
+        primaryColorHover,       // Primary Color Hover
+        inactivityTimeout,       // Inactivity Timeout (minutes)
+        timezone,                // Time Zone
+        systemPrompt,            // The prompt
+      } = chatbotData;
+
+      // Prepare appearance settings
+      const appearance = {
+        primaryColor: primaryColor || '#007bff',
+        primaryColorHover: primaryColorHover || '#0056b3',
+        fontFamily: 'Arial, sans-serif',
+        borderRadius: 8,
+      };
+
+      // Prepare general settings
+      const settings = {
+        timezone: timezone || 'UTC',
+        inactivityTimeout: inactivityTimeout || 30,
+        enableTypingIndicator: true,
+        enableSoundNotifications: false,
+        maxMessagesPerSession: 50,
+      };
+
+      // Prepare AI configuration with the system prompt
+      const aiConfig = {
+        model: 'gpt-3.5-turbo',
+        temperature: 0.7,
+        maxTokens: 150,
+        systemPrompt: systemPrompt || 'You are a helpful AI assistant. Be friendly, concise, and helpful.',
+      };
+
+      // Widget configuration
+      const widgetConfig = {
+        position: 'bottom-right',
+        size: 'medium',
+        showOnPages: [],
+        hideOnPages: [],
+      };
+
+      // Create the chatbot
+      const chatbot = await this.prisma.chatbot.create({
+        data: {
+          userId,
+          title,
+          agentName,
+          welcomeMessage,
+          placeholderText: placeholderText || 'Type your message...',
+          appearance,
+          settings,
+          aiConfig,
+          widgetConfig,
+          prompts: [], // Start with empty prompts array
+          analytics: {
+            trackingCode: '',
+            enableAnalytics: false,
+          },
+          isActive: true,
+          isPublished: false,
+          stats: {
+            totalConversations: 0,
+            totalMessages: 0,
+            averageSessionDuration: 0,
+            lastActiveAt: null,
+          },
+        },
+      });
+
+      // Generate embed code
+      const embedCode = this.generateEmbedCode(chatbot.id);
+      
+      // Update chatbot with embed code
+      const updatedChatbot = await this.prisma.chatbot.update({
+        where: { id: chatbot.id },
+        data: { embedCode },
+      });
+
+      logger.info('Chatbot created successfully', {
+        chatbotId: chatbot.id,
+        userId,
+        title,
+      });
+
+      return updatedChatbot;
+    } catch (error) {
+      logger.error('Error creating chatbot:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get chatbot by ID (with user authentication)
+   */
+  async getChatbotById(chatbotId, userId) {
+    try {
+      if (!this.prisma) await this.initialize();
+
+      const chatbot = await this.prisma.chatbot.findFirst({
+        where: {
+          id: chatbotId,
+          userId,
+        },
+      });
+
+      if (!chatbot) {
+        return null;
+      }
+
+      return chatbot;
+    } catch (error) {
+      logger.error('Error getting chatbot:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get chatbot by ID (public access for widgets - no user authentication required)
+   */
+  async getPublicChatbotById(chatbotId) {
+    try {
+      if (!this.prisma) await this.initialize();
+
+      const chatbot = await this.prisma.chatbot.findUnique({
+        where: { id: chatbotId },
+      });
+
+      if (!chatbot) {
+        return null;
+      }
+
+      return chatbot;
+    } catch (error) {
+      logger.error('Error getting public chatbot:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * List chatbots for a user
+   */
+  async listChatbots(userId, options = {}) {
+    try {
+      if (!this.prisma) await this.initialize();
+
+      const {
+        page = 1,
+        limit = 10,
+        search,
+        status,
+      } = options;
+
+      // Build where clause
+      const where = { userId };
+
+      // Add search filter
+      if (search) {
+        where.OR = [
+          { title: { contains: search, mode: 'insensitive' } },
+          { agentName: { contains: search, mode: 'insensitive' } },
+        ];
+      }
+
+      // Add status filter
+      if (status) {
+        switch (status) {
+          case 'active':
+            where.isActive = true;
+            break;
+          case 'inactive':
+            where.isActive = false;
+            break;
+          case 'published':
+            where.isPublished = true;
+            break;
+          case 'draft':
+            where.isPublished = false;
+            break;
+        }
+      }
+
+      // Calculate pagination
+      const skip = (page - 1) * limit;
+
+      // Get chatbots and total count
+      const [chatbots, total] = await Promise.all([
+        this.prisma.chatbot.findMany({
+          where,
+          skip,
+          take: limit,
+          orderBy: { updatedAt: 'desc' },
+          select: {
+            id: true,
+            title: true,
+            agentName: true,
+            welcomeMessage: true,
+            isActive: true,
+            isPublished: true,
+            createdAt: true,
+            updatedAt: true,
+            stats: true,
+          },
+        }),
+        this.prisma.chatbot.count({ where }),
+      ]);
+
+      return {
+        chatbots,
+        pagination: {
+          page,
+          limit,
+          total,
+          pages: Math.ceil(total / limit),
+        },
+      };
+    } catch (error) {
+      logger.error('Error listing chatbots:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Update chatbot
+   */
+  async updateChatbot(chatbotId, userId, updateData) {
+    try {
+      if (!this.prisma) await this.initialize();
+
+      // Check if chatbot exists and belongs to user
+      const existingChatbot = await this.getChatbotById(chatbotId, userId);
+      if (!existingChatbot) {
+        return null;
+      }
+
+      // Extract updatable fields
+      const {
+        title,
+        agentName,
+        welcomeMessage,
+        placeholderText,
+        primaryColor,
+        primaryColorHover,
+        inactivityTimeout,
+        timezone,
+        systemPrompt,
+      } = updateData;
+
+      // Prepare update data
+      const data = {};
+
+      // Update basic fields
+      if (title !== undefined) data.title = title;
+      if (agentName !== undefined) data.agentName = agentName;
+      if (welcomeMessage !== undefined) data.welcomeMessage = welcomeMessage;
+      if (placeholderText !== undefined) data.placeholderText = placeholderText;
+
+      // Update appearance if color fields are provided
+      if (primaryColor !== undefined || primaryColorHover !== undefined) {
+        data.appearance = {
+          ...existingChatbot.appearance,
+          ...(primaryColor && { primaryColor }),
+          ...(primaryColorHover && { primaryColorHover }),
+        };
+      }
+
+      // Update settings if provided
+      if (inactivityTimeout !== undefined || timezone !== undefined) {
+        data.settings = {
+          ...existingChatbot.settings,
+          ...(inactivityTimeout && { inactivityTimeout }),
+          ...(timezone && { timezone }),
+        };
+      }
+
+      // Update AI config if system prompt is provided
+      if (systemPrompt !== undefined) {
+        data.aiConfig = {
+          ...existingChatbot.aiConfig,
+          systemPrompt,
+        };
+      }
+
+      // Update the chatbot
+      const updatedChatbot = await this.prisma.chatbot.update({
+        where: { id: chatbotId },
+        data,
+      });
+
+      logger.info('Chatbot updated successfully', {
+        chatbotId,
+        userId,
+        updatedFields: Object.keys(data),
+      });
+
+      return updatedChatbot;
+    } catch (error) {
+      logger.error('Error updating chatbot:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Partially update chatbot (PATCH)
+   */
+  async patchChatbot(chatbotId, userId, partialData) {
+    try {
+      if (!this.prisma) await this.initialize();
+
+      // Check if chatbot exists and belongs to user
+      const existingChatbot = await this.getChatbotById(chatbotId, userId);
+      if (!existingChatbot) {
+        return null;
+      }
+
+      // Filter out undefined/null values and empty objects
+      const cleanData = {};
+      
+      for (const [key, value] of Object.entries(partialData)) {
+        if (value !== undefined && value !== null) {
+          // Handle nested objects (like appearance, aiConfig, settings)
+          if (typeof value === 'object' && !Array.isArray(value)) {
+            const cleanNestedData = {};
+            for (const [nestedKey, nestedValue] of Object.entries(value)) {
+              if (nestedValue !== undefined && nestedValue !== null) {
+                cleanNestedData[nestedKey] = nestedValue;
+              }
+            }
+            if (Object.keys(cleanNestedData).length > 0) {
+              // Merge with existing nested data
+              cleanData[key] = {
+                ...(existingChatbot[key] || {}),
+                ...cleanNestedData
+              };
+            }
+          } else {
+            cleanData[key] = value;
+          }
+        }
+      }
+
+      if (Object.keys(cleanData).length === 0) {
+        // No valid data to update, return existing chatbot
+        return existingChatbot;
+      }
+
+      // Update only the provided fields
+      const updatedChatbot = await this.prisma.chatbot.update({
+        where: { id: chatbotId },
+        data: cleanData,
+      });
+
+      logger.info('Chatbot partially updated successfully', {
+        chatbotId,
+        userId,
+        updatedFields: Object.keys(cleanData),
+      });
+
+      return updatedChatbot;
+    } catch (error) {
+      logger.error('Error partially updating chatbot:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Delete chatbot
+   */
+  async deleteChatbot(chatbotId, userId) {
+    try {
+      if (!this.prisma) await this.initialize();
+
+      // Check if chatbot exists and belongs to user
+      const existingChatbot = await this.getChatbotById(chatbotId, userId);
+      if (!existingChatbot) {
+        return false;
+      }
+
+      // Delete the chatbot (this will cascade to conversations and messages)
+      await this.prisma.chatbot.delete({
+        where: { id: chatbotId },
+      });
+
+      logger.info('Chatbot deleted successfully', {
+        chatbotId,
+        userId,
+        title: existingChatbot.title,
+      });
+
+      return true;
+    } catch (error) {
+      logger.error('Error deleting chatbot:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Publish or unpublish chatbot
+   */
+  async togglePublishStatus(chatbotId, userId, isPublished) {
+    try {
+      if (!this.prisma) await this.initialize();
+
+      // Check if chatbot exists and belongs to user
+      const existingChatbot = await this.getChatbotById(chatbotId, userId);
+      if (!existingChatbot) {
+        return null;
+      }
+
+      // Update publish status
+      const updatedChatbot = await this.prisma.chatbot.update({
+        where: { id: chatbotId },
+        data: { isPublished },
+      });
+
+      logger.info('Chatbot publish status updated', {
+        chatbotId,
+        userId,
+        isPublished,
+      });
+
+      return {
+        id: updatedChatbot.id,
+        isPublished: updatedChatbot.isPublished,
+        embedCode: updatedChatbot.embedCode,
+      };
+    } catch (error) {
+      logger.error('Error updating publish status:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Generate embed code for chatbot
+   */
+  generateEmbedCode(chatbotId) {
+    const widgetUrl = config.widget.cdnUrl || 'http://localhost:3000';
+    
+    return `<script>
+  (function() {
+    var chatbotScript = document.createElement('script');
+    chatbotScript.src = '${widgetUrl}/widget/chatbot-widget.js';
+    chatbotScript.setAttribute('data-chatbot-id', '${chatbotId}');
+    chatbotScript.async = true;
+    document.head.appendChild(chatbotScript);
+  })();
+</script>`;
+  }
+
+  /**
+   * Get embed code for chatbot
+   */
+  async getEmbedCode(chatbotId, userId) {
+    try {
+      const chatbot = await this.getChatbotById(chatbotId, userId);
+      if (!chatbot) {
+        return null;
+      }
+
+      return {
+        embedCode: chatbot.embedCode,
+        widgetUrl: `${config.widget.cdnUrl}/widget/chatbot-widget.js?id=${chatbotId}`,
+        instructions: 'Copy and paste this code into your website\'s HTML, preferably before the closing </body> tag.',
+      };
+    } catch (error) {
+      logger.error('Error getting embed code:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get all conversations for a chatbot
+   */
+  async getChatbotConversations(chatbotId, userId, options = {}) {
+    try {
+      const { page = 1, limit = 20, status, search } = options;
+
+      // Verify chatbot belongs to user
+      const chatbot = await this.getChatbotById(chatbotId, userId);
+      if (!chatbot) {
+        return null;
+      }
+
+      // Build where clause
+      const where = { chatbotId };
+      
+      if (status) {
+        where.status = status.toUpperCase();
+      }
+
+      // Calculate pagination
+      const skip = (page - 1) * limit;
+
+      // Get conversations with message count and latest message
+      const [conversations, totalCount] = await Promise.all([
+        this.prisma.conversation.findMany({
+          where,
+          include: {
+            messages: {
+              select: {
+                id: true,
+                sender: true,
+                content: true,
+                createdAt: true,
+              },
+              orderBy: { createdAt: 'desc' },
+              take: 1, // Get only the latest message for preview
+            },
+            _count: {
+              select: { messages: true },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+          skip,
+          take: limit,
+        }),
+        this.prisma.conversation.count({ where }),
+      ]);
+
+      // Filter by search term if provided
+      let filteredConversations = conversations;
+      if (search) {
+        filteredConversations = conversations.filter(conv => {
+          const latestMessage = conv.messages[0];
+          return (
+            conv.sessionId.toLowerCase().includes(search.toLowerCase()) ||
+            (latestMessage && latestMessage.content.toLowerCase().includes(search.toLowerCase()))
+          );
+        });
+      }
+
+      // Format response
+      const formattedConversations = filteredConversations.map(conv => ({
+        id: conv.id,
+        sessionId: conv.sessionId,
+        status: conv.status,
+        startedAt: conv.createdAt,
+        lastActivity: conv.updatedAt,
+        endedAt: conv.endedAt,
+        duration: conv.duration,
+        messageCount: conv._count.messages,
+        latestMessage: conv.messages[0] ? {
+          sender: conv.messages[0].sender,
+          content: conv.messages[0].content.substring(0, 100) + (conv.messages[0].content.length > 100 ? '...' : ''),
+          timestamp: conv.messages[0].createdAt,
+        } : null,
+        visitorInfo: conv.visitorInfo,
+      }));
+
+      return {
+        conversations: formattedConversations,
+        pagination: {
+          page,
+          limit,
+          total: totalCount,
+          pages: Math.ceil(totalCount / limit),
+        },
+        stats: {
+          totalConversations: totalCount,
+          activeConversations: conversations.filter(c => c.status === 'ACTIVE').length,
+          endedConversations: conversations.filter(c => c.status === 'ENDED').length,
+        },
+      };
+    } catch (error) {
+      logger.error('Error getting chatbot conversations:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Generate embed code for chatbot widget
+   */
+  generateEmbedCode(chatbotId) {
+    const baseUrl = config.server.baseUrl || 'http://localhost:3000';
+    
+    return `<script src="${baseUrl}/widget/chatbot-widget.js" data-chatbot-id="${chatbotId}"></script>`;
+  }
+}
+
+module.exports = new ChatbotService();

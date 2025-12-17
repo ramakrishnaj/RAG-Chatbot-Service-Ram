@@ -1,0 +1,814 @@
+# Chatbot Management API Endpoints
+# This file contains the OpenAPI documentation for all chatbot-related endpoints
+
+paths:
+  /api/v1/chatbots:
+    get:
+      summary: List chatbots
+      description: Retrieve a paginated list of chatbots for the authenticated user
+      tags: [Chatbots]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: Page number for pagination
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+          description: Number of items per page
+        - in: query
+          name: search
+          schema:
+            type: string
+          description: Search term for chatbot title or agent name
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [active, inactive, published, draft]
+          description: Filter by chatbot status
+      responses:
+        200:
+          description: Chatbots retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          chatbots:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/Chatbot'
+                          pagination:
+                            type: object
+                            properties:
+                              page:
+                                type: integer
+                                example: 1
+                              limit:
+                                type: integer
+                                example: 10
+                              total:
+                                type: integer
+                                example: 25
+                              pages:
+                                type: integer
+                                example: 3
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        429:
+          $ref: '#/components/responses/RateLimitError'
+    
+    post:
+      summary: Create a new chatbot
+      description: Create a new chatbot with the provided configuration
+      tags: [Chatbots]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatbotCreateRequest'
+            examples:
+              basic_chatbot:
+                summary: Basic chatbot configuration
+                value:
+                  title: "Customer Support Bot"
+                  agentName: "Sarah"
+                  welcomeMessage: "Hello! How can I help you today?"
+                  placeholderText: "Type your message..."
+              advanced_chatbot:
+                summary: Advanced chatbot with custom settings
+                value:
+                  title: "Sales Assistant"
+                  agentName: "Alex"
+                  welcomeMessage: "Hi there! I'm here to help you find the perfect product."
+                  appearance:
+                    primaryColor: "#28a745"
+                    primaryColorHover: "#218838"
+                  settings:
+                    inactivityTimeout: 45
+                    enableTypingIndicator: true
+                  aiConfig:
+                    model: "gpt-4"
+                    temperature: 0.8
+                    systemPrompt: "You are a helpful sales assistant focused on understanding customer needs."
+      responses:
+        201:
+          description: Chatbot created successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          chatbot:
+                            $ref: '#/components/schemas/Chatbot'
+        400:
+          $ref: '#/components/responses/ValidationError'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        403:
+          $ref: '#/components/responses/ForbiddenError'
+
+  /api/v1/chatbots/{id}:
+    get:
+      summary: Get chatbot details
+      description: Retrieve detailed information about a specific chatbot
+      tags: [Chatbots]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+          example: clp1234567890abcdef
+      responses:
+        200:
+          description: Chatbot details retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          chatbot:
+                            $ref: '#/components/schemas/Chatbot'
+        404:
+          $ref: '#/components/responses/NotFoundError'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+    
+    put:
+      summary: Update chatbot
+      description: |
+        Update an existing chatbot's configuration. 
+        
+        **Supports multiple content types:**
+        - `application/json` - Standard JSON (requires escaping newlines as \\n)
+        - `application/x-www-form-urlencoded` - Form data (recommended for multiline text)
+        - `multipart/form-data` - Form data with file support
+        
+        **For multiline system prompts, FormData is recommended** as it handles newlines, quotes, and emojis naturally without escaping.
+      tags: [Chatbots]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatbotCreateRequest'
+            examples:
+              json_example:
+                summary: JSON format (requires escaped newlines)
+                value:
+                  title: "Customer Support Bot"
+                  agentName: "Sarah"
+                  welcomeMessage: "Hello! How can I help you today?"
+                  aiConfig:
+                    model: "gpt-3.5-turbo"
+                    temperature: 0.7
+                    maxTokens: 150
+                    systemPrompt: "You are a helpful assistant.\\nAlways be polite and professional."
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  example: "Customer Support Bot"
+                agentName:
+                  type: string
+                  example: "Sarah"
+                welcomeMessage:
+                  type: string
+                  example: "Hello! How can I help you today?"
+                placeholderText:
+                  type: string
+                  example: "Type your message..."
+                appearance[primaryColor]:
+                  type: string
+                  example: "#007bff"
+                appearance[primaryColorHover]:
+                  type: string
+                  example: "#0056b3"
+                aiConfig[model]:
+                  type: string
+                  example: "gpt-3.5-turbo"
+                aiConfig[temperature]:
+                  type: number
+                  example: 0.7
+                aiConfig[maxTokens]:
+                  type: integer
+                  example: 150
+                aiConfig[systemPrompt]:
+                  type: string
+                  description: "Multiline text supported naturally (no escaping needed)"
+                  example: |
+                    ## Instructions:
+                    1. **Use the Knowledge Base:** When a website visitor asks about services, business hours, or general inquiries, refer to the **Knowledge Base** for the most accurate and up-to-date information.
+                    
+                    2. **Handle FAQs Efficiently:** Respond with short, clear, and friendly messages based on the Knowledge Base.
+                    
+                    3. **Avoid Guessing:** If you can't find an answer in the Knowledge Base, don't make assumptions. Instead, offer to have a team member follow up via email.
+                    
+                    4. **Chat Tone:** Keep your responses friendly, energetic, and conversational. Use positive, engaging language that feels warm and helpful in text form. Emojis can be used sparingly to enhance friendliness (e.g., 😊 or 👍).
+                settings[timeZone]:
+                  type: string
+                  example: "America/New_York"
+                settings[inactivityTimeout]:
+                  type: integer
+                  example: 30
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                agentName:
+                  type: string
+                welcomeMessage:
+                  type: string
+                placeholderText:
+                  type: string
+                appearance[primaryColor]:
+                  type: string
+                appearance[primaryColorHover]:
+                  type: string
+                aiConfig[model]:
+                  type: string
+                aiConfig[temperature]:
+                  type: number
+                aiConfig[maxTokens]:
+                  type: integer
+                aiConfig[systemPrompt]:
+                  type: string
+                  description: "Supports multiline text, emojis, and special characters without escaping"
+                settings[timeZone]:
+                  type: string
+                settings[inactivityTimeout]:
+                  type: integer
+      responses:
+        200:
+          description: Chatbot updated successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          chatbot:
+                            $ref: '#/components/schemas/Chatbot'
+        400:
+          $ref: '#/components/responses/ValidationError'
+        404:
+          $ref: '#/components/responses/NotFoundError'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+    
+    patch:
+      summary: Partially update chatbot
+      description: |
+        Partially update a chatbot's configuration. Only provided fields will be updated.
+        
+        **Supports multiple content types:**
+        - `application/json` - Standard JSON (requires escaping newlines as \\n)
+        - `application/x-www-form-urlencoded` - Form data (recommended for multiline text)
+        - `multipart/form-data` - Form data with file support
+        
+        **Key differences from PUT:**
+        - Only updates fields you provide
+        - Missing fields are left unchanged
+        - No validation errors for missing required fields
+        - Perfect for updating just systemPrompt or appearance settings
+      tags: [Chatbots]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  example: "Updated Bot Title"
+                agentName:
+                  type: string
+                  example: "Alex"
+                welcomeMessage:
+                  type: string
+                  example: "Hi there! How can I help you today?"
+                placeholderText:
+                  type: string
+                  example: "Ask me anything..."
+                appearance:
+                  type: object
+                  properties:
+                    primaryColor:
+                      type: string
+                      example: "#28a745"
+                    primaryColorHover:
+                      type: string
+                      example: "#218838"
+                aiConfig:
+                  type: object
+                  properties:
+                    model:
+                      type: string
+                      example: "gpt-4"
+                    temperature:
+                      type: number
+                      example: 0.8
+                    maxTokens:
+                      type: integer
+                      example: 200
+                    systemPrompt:
+                      type: string
+                      example: "You are a helpful customer service agent.\\nAlways be polite and professional."
+                settings:
+                  type: object
+                  properties:
+                    timeZone:
+                      type: string
+                      example: "America/Los_Angeles"
+                    inactivityTimeout:
+                      type: integer
+                      example: 45
+            examples:
+              update_system_prompt:
+                summary: Update only system prompt
+                value:
+                  aiConfig:
+                    systemPrompt: "You are a helpful assistant.\\nFocus on being concise and accurate."
+              update_appearance:
+                summary: Update only appearance
+                value:
+                  appearance:
+                    primaryColor: "#ff6b35"
+                    primaryColorHover: "#e55a2b"
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                agentName:
+                  type: string
+                welcomeMessage:
+                  type: string
+                placeholderText:
+                  type: string
+                appearance[primaryColor]:
+                  type: string
+                appearance[primaryColorHover]:
+                  type: string
+                aiConfig[model]:
+                  type: string
+                aiConfig[temperature]:
+                  type: number
+                aiConfig[maxTokens]:
+                  type: integer
+                aiConfig[systemPrompt]:
+                  type: string
+                  description: "Multiline text supported naturally (no escaping needed)"
+                settings[timeZone]:
+                  type: string
+                settings[inactivityTimeout]:
+                  type: integer
+            examples:
+              update_prompt_formdata:
+                summary: Update system prompt with FormData (multiline friendly)
+                value:
+                  aiConfig[systemPrompt]: |
+                    ## Updated Instructions:
+                    1. Be helpful and friendly
+                    2. Use the knowledge base when available
+                    3. Keep responses concise
+                    
+                    Remember to stay in character! 😊
+      responses:
+        200:
+          description: Chatbot partially updated successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Chatbot'
+        404:
+          $ref: '#/components/responses/NotFoundError'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+    
+    delete:
+      summary: Delete chatbot
+      description: Permanently delete a chatbot and all associated data
+      tags: [Chatbots]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+      responses:
+        200:
+          description: Chatbot deleted successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        404:
+          $ref: '#/components/responses/NotFoundError'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /api/v1/chatbots/{id}/publish:
+    post:
+      summary: Publish or unpublish chatbot
+      description: Change the publication status of a chatbot
+      tags: [Chatbots]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isPublished]
+              properties:
+                isPublished:
+                  type: boolean
+                  description: Whether to publish (true) or unpublish (false) the chatbot
+                  example: true
+      responses:
+        200:
+          description: Chatbot publication status updated successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          chatbot:
+                            type: object
+                            properties:
+                              id:
+                                type: string
+                              isPublished:
+                                type: boolean
+                              embedCode:
+                                type: string
+        404:
+          $ref: '#/components/responses/NotFoundError'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /api/v1/chatbots/{id}/embed-code:
+    get:
+      summary: Get embed code
+      description: Retrieve the embed code for integrating the chatbot into websites
+      tags: [Chatbots]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+      responses:
+        200:
+          description: Embed code retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          embedCode:
+                            type: string
+                            description: HTML/JavaScript code to embed the chatbot
+                            example: |
+                              <script>
+                                (function() {
+                                  var chatbotScript = document.createElement('script');
+                                  chatbotScript.src = 'http://localhost:3000/widget/chatbot-widget.js';
+                                  chatbotScript.setAttribute('data-chatbot-id', 'clp1234567890abcdef');
+                                  chatbotScript.async = true;
+                                  document.head.appendChild(chatbotScript);
+                                })();
+                              </script>
+                          widgetUrl:
+                            type: string
+                            description: Direct URL to the widget JavaScript file
+                            example: "http://localhost:3000/widget/chatbot-widget.js?id=clp1234567890abcdef"
+                          instructions:
+                            type: string
+                            description: Instructions for implementing the embed code
+                            example: "Copy and paste this code into your website's HTML, preferably before the closing </body> tag."
+        404:
+          $ref: '#/components/responses/NotFoundError'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /api/v1/chatbots/{id}/conversations:
+    get:
+      summary: Get chatbot conversations
+      description: Retrieve all conversations for a specific chatbot with pagination and filtering
+      tags: [Chatbots]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+          example: "clm123abc456"
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: Page number for pagination
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Number of conversations per page
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [ACTIVE, ENDED, ABANDONED]
+          description: Filter by conversation status
+        - in: query
+          name: search
+          schema:
+            type: string
+          description: Search in session IDs and message content
+      responses:
+        200:
+          description: Conversations retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          conversations:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: string
+                                  example: "conv_clm123abc456"
+                                sessionId:
+                                  type: string
+                                  example: "session_abc123"
+                                status:
+                                  type: string
+                                  enum: [ACTIVE, ENDED, ABANDONED]
+                                  example: "ENDED"
+                                startedAt:
+                                  type: string
+                                  format: date-time
+                                  example: "2024-01-15T10:30:00Z"
+                                lastActivity:
+                                  type: string
+                                  format: date-time
+                                  example: "2024-01-15T10:45:00Z"
+                                endedAt:
+                                  type: string
+                                  format: date-time
+                                  nullable: true
+                                  example: "2024-01-15T10:45:00Z"
+                                duration:
+                                  type: integer
+                                  description: Duration in seconds
+                                  example: 900
+                                messageCount:
+                                  type: integer
+                                  example: 12
+                                latestMessage:
+                                  type: object
+                                  nullable: true
+                                  properties:
+                                    sender:
+                                      type: string
+                                      enum: [USER, BOT]
+                                      example: "BOT"
+                                    content:
+                                      type: string
+                                      example: "Thank you for contacting us. Is there anything else I can help you with?"
+                                    timestamp:
+                                      type: string
+                                      format: date-time
+                                      example: "2024-01-15T10:45:00Z"
+                                visitorInfo:
+                                  type: object
+                                  description: Visitor information (IP, user agent, etc.)
+                          pagination:
+                            type: object
+                            properties:
+                              page:
+                                type: integer
+                                example: 1
+                              limit:
+                                type: integer
+                                example: 20
+                              total:
+                                type: integer
+                                example: 150
+                              pages:
+                                type: integer
+                                example: 8
+                          stats:
+                            type: object
+                            properties:
+                              totalConversations:
+                                type: integer
+                                example: 150
+                              activeConversations:
+                                type: integer
+                                example: 5
+                              endedConversations:
+                                type: integer
+                                example: 145
+        404:
+          description: Chatbot not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        429:
+          $ref: '#/components/responses/RateLimitError'
+
+components:
+  responses:
+    UnauthorizedError:
+      description: Authentication failed
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorResponse'
+              - type: object
+                properties:
+                  code:
+                    example: UNAUTHORIZED_ERROR
+                  message:
+                    example: Invalid or missing API key
+    
+    ForbiddenError:
+      description: Access forbidden (rate limit or subscription limit exceeded)
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorResponse'
+              - type: object
+                properties:
+                  code:
+                    example: CHATBOT_LIMIT_REACHED
+                  message:
+                    example: Chatbot limit reached for your subscription
+    
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorResponse'
+              - type: object
+                properties:
+                  code:
+                    example: VALIDATION_ERROR
+                  message:
+                    example: Validation error
+                  details:
+                    type: object
+                    example:
+                      field: title
+                      message: Title is required
+    
+    NotFoundError:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorResponse'
+              - type: object
+                properties:
+                  code:
+                    example: RESOURCE_NOT_FOUND
+                  message:
+                    example: Chatbot not found
+    
+    RateLimitError:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ErrorResponse'
+              - type: object
+                properties:
+                  code:
+                    example: RATE_LIMIT_EXCEEDED
+                  message:
+                    example: Too many requests, please try again later
