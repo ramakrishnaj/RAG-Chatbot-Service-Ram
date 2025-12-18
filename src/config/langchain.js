@@ -9,7 +9,10 @@ const { PineconeStore } = require('@langchain/pinecone');
 const { PromptTemplate } = require('@langchain/core/prompts');
 const { RunnableSequence, RunnablePassthrough } = require('@langchain/core/runnables');
 const { StringOutputParser } = require('@langchain/core/output_parsers');
-const { formatDocumentsAsString } = require('langchain/util/document');
+// Helper function to format documents as string (replaces formatDocumentsAsString)
+const formatDocumentsAsString = (docs) => {
+  return docs.map(doc => doc.pageContent).join('\n\n');
+};
 
 const config = require('./app');
 const logger = require('../utils/logger');
@@ -76,7 +79,7 @@ class LangChainManager {
       openAIApiKey: this.openai.openAIApiKey,
       modelName: config.model || 'gpt-4o-mini',
       temperature: config.temperature || 0.7,
-      maxTokens: config.maxTokens || 150,
+      maxTokens: parseInt(config.maxTokens) || 150,
     });
   }
 

@@ -3,7 +3,8 @@
  * Handles execution of EXTERNAL tools by making HTTP requests to their endpoints
  */
 
-const fetch = require('node-fetch');
+// Use built-in fetch in Node.js v18+
+// const fetch = require('node-fetch'); // Not needed in Node.js v18+
 const logger = require('../utils/logger');
 const prismaManager = require('../config/prisma');
 

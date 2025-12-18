@@ -6,10 +6,22 @@
 const fs = require('fs');
 const path = require('path');
 const { Document } = require('@langchain/core/documents');
-const { RecursiveCharacterTextSplitter } = require('langchain/text_splitter');
+const { RecursiveCharacterTextSplitter } = require('@langchain/textsplitters');
 const { PDFLoader } = require('@langchain/community/document_loaders/fs/pdf');
-const { TextLoader } = require('langchain/document_loaders/fs/text');
 const { DocxLoader } = require('@langchain/community/document_loaders/fs/docx');
+
+// TextLoader is not available in the fs exports, let's create a simple one
+class TextLoader {
+  constructor(filePath) {
+    this.filePath = filePath;
+  }
+  
+  async load() {
+    const fs = require('fs').promises;
+    const content = await fs.readFile(this.filePath, 'utf8');
+    return [{ pageContent: content, metadata: { source: this.filePath } }];
+  }
+}
 
 const supabaseManager = require('../config/supabase');
 const langchainManager = require('../config/langchain');

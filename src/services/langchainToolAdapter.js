@@ -3,7 +3,8 @@
  * Converts external tools into LangChain StructuredTool format
  */
 
-const { DynamicTool } = require('@langchain/core/tools');
+const { tool } = require('@langchain/core/tools');
+const { z } = require('zod');
 const externalToolExecutor = require('./externalToolExecutor');
 const logger = require('../utils/logger');
 
@@ -12,79 +13,93 @@ class LangChainToolAdapter {
    * Convert external tools to LangChain DynamicTools
    */
   static createLangChainTools(chatbotTools, messageId = null) {
-    return chatbotTools.map((chatbotTool, index) => {
-      const tool = chatbotTool.tool;
+      return chatbotTools.map((chatbotTool, index) => {
+        const toolData = chatbotTool.tool;
 
-      logger.info('🔨 Creating LangChain DynamicTool', {
-        index,
-        chatbotToolId: chatbotTool.id,
-        toolId: tool?.id,
-        toolName: tool?.name,
-        toolDescription: tool?.description,
-        schema: tool?.schema,
-        toolObject: !!tool
-      });
+        logger.info('🔨 Creating LangChain DynamicTool', {
+          index,
+          chatbotToolId: chatbotTool.id,
+          toolId: toolData?.id,
+          toolName: toolData?.name,
+          toolDescription: toolData?.description,
+          schema: toolData?.schema,
+          toolObject: !!toolData
+        });
 
-      if (!tool || !tool.name || !tool.description) {
-        logger.error('🚨 Invalid tool object provided to LangChainToolAdapter', { tool });
-        throw new Error(`Invalid tool object: name or description missing for tool at index ${index}`);
-      }
+        if (!toolData || !toolData.name || !toolData.description) {
+          logger.error('🚨 Invalid tool object provided to LangChainToolAdapter', { tool: toolData });
+          throw new Error(`Invalid tool object: name or description missing for tool at index ${index}`);
+        }
 
       // Ensure schema is a valid JSON Schema object for OpenAI function calling
-      let validSchema = tool.schema;
+      let validSchema = toolData.schema;
       if (!validSchema || typeof validSchema !== 'object' || !validSchema.type) {
         validSchema = {
           type: 'object',
           properties: {},
           required: []
         };
-        logger.warn('⚠️ Tool schema was invalid or missing, using default empty object schema', { toolName: tool.name });
+        logger.warn('⚠️ Tool schema was invalid or missing, using default empty object schema', { toolName: toolData.name });
       }
 
-      // Create DynamicTool with proper schema
-      return new DynamicTool({
-        name: tool.name,
-        description: tool.description,
-        func: async (input) => {
+      // Convert JSON Schema to Zod schema for LangChain compatibility
+      let zodSchema;
+      if (validSchema && validSchema.properties && Object.keys(validSchema.properties).length > 0) {
+        // Create Zod schema from JSON Schema properties
+        const zodFields = {};
+        Object.entries(validSchema.properties).forEach(([key, prop]) => {
+          if (prop.type === 'string') {
+            zodFields[key] = z.string().describe(prop.description || `${key} parameter`);
+          } else if (prop.type === 'number') {
+            zodFields[key] = z.number().describe(prop.description || `${key} parameter`);
+          } else if (prop.type === 'boolean') {
+            zodFields[key] = z.boolean().describe(prop.description || `${key} parameter`);
+          } else {
+            zodFields[key] = z.string().describe(prop.description || `${key} parameter`);
+          }
+          
+          // Make optional if not required
+          if (!validSchema.required || !validSchema.required.includes(key)) {
+            zodFields[key] = zodFields[key].optional();
+          }
+        });
+        zodSchema = z.object(zodFields);
+      } else {
+        // Default schema for tools with no parameters
+        zodSchema = z.object({});
+      }
+
+      // Use the modern `tool` function from LangChain v1.x
+      return tool(
+        async (input) => {
           try {
             logger.info('🔧 LangChain tool execution started', {
-              toolName: tool.name,
+              toolName: toolData.name,
               input: input,
               inputType: typeof input,
               messageId: messageId,
-              toolEndpoint: tool.endpoint
+              toolEndpoint: toolData.endpoint
             });
 
-            // Parse input - LangChain passes parameters as string or object
-            let parameters = {};
-            if (typeof input === 'string') {
-              try {
-                parameters = JSON.parse(input);
-              } catch (e) {
-                logger.warn(`Failed to parse tool input as JSON for tool ${tool.name}. Using as raw input.`);
-                // For tools with no parameters, empty object is fine
-                parameters = {};
-              }
-            } else if (typeof input === 'object' && input !== null) {
-              parameters = input;
-            }
+            // Input is already parsed by LangChain/Zod in v1.x
+            const parameters = input || {};
 
             logger.info('🔧 About to execute external tool', {
-              toolName: tool.name,
+              toolName: toolData.name,
               parameters,
-              toolEndpoint: tool.endpoint,
+              toolEndpoint: toolData.endpoint,
               messageId
             });
 
             // Execute the external tool
             const result = await externalToolExecutor.executeExternalTool(
-              tool,
+              toolData,
               parameters,
               messageId
             );
 
             logger.info('🎯 Tool execution completed', {
-              toolName: tool.name,
+              toolName: toolData.name,
               success: result.success,
               status: result.status,
               duration: result.duration,
@@ -103,28 +118,30 @@ class LangChainToolAdapter {
               }
               
               logger.info('✅ Returning tool result to LangChain', {
-                toolName: tool.name,
+                toolName: toolData.name,
                 formattedResult
               });
               
               return formattedResult;
             } else {
               logger.error('❌ Tool execution failed', {
-                toolName: tool.name,
+                toolName: toolData.name,
                 error: result.error
               });
-              throw new Error(`Tool "${tool.displayName}" failed: ${result.error}`);
+              throw new Error(`Tool "${toolData.displayName}" failed: ${result.error}`);
             }
 
           } catch (error) {
-            logger.error(`💥 Error during tool execution for ${tool.name}:`, error);
+            logger.error(`💥 Error during tool execution for ${toolData.name}:`, error);
             throw error;
           }
         },
-        // Pass the schema directly to the tool for OpenAI function calling
-        // The schema property is used by createOpenAIFunctionsAgent to define the function signature
-        schema: validSchema,
-      });
+        {
+          name: toolData.name,
+          description: toolData.description,
+          schema: zodSchema,
+        }
+      );
     });
   }
 

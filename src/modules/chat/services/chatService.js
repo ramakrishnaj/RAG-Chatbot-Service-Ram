@@ -189,7 +189,7 @@ class ChatService {
       const chatModel = langchainManager.getChatModel({
         model: chatbot.aiConfig?.model || 'gpt-4o-mini',
         temperature: chatbot.aiConfig?.temperature || 0.7,
-        maxTokens: chatbot.aiConfig?.maxTokens || 150,
+        maxTokens: parseInt(chatbot.aiConfig?.maxTokens) || 150,
       });
 
       let chatChain;
@@ -305,8 +305,7 @@ Behavior Guidelines:
   async generateResponseWithLangChainTools(chatChain, message, chatHistory, chatbotTools, chatbot, messageId) {
     try {
       const { ChatOpenAI } = require('@langchain/openai');
-      const { AgentExecutor, createOpenAIFunctionsAgent } = require('langchain/agents');
-      const { ChatPromptTemplate, MessagesPlaceholder } = require('@langchain/core/prompts');
+      const { createReactAgent } = require('@langchain/langgraph/prebuilt');
 
       // Convert external tools to LangChain tools
       const langchainTools = LangChainToolAdapter.createLangChainTools(chatbotTools, messageId);
@@ -319,8 +318,9 @@ Behavior Guidelines:
       // Create a function calling enabled model (no manual binding needed)
       const model = new ChatOpenAI({
         openAIApiKey: process.env.OPENAI_API_KEY,
-        modelName: 'gpt-4o-mini',
-        temperature: 0.7,
+        modelName: chatbot.aiConfig?.model || 'gpt-4o-mini',
+        temperature: chatbot.aiConfig?.temperature || 0.7,
+        maxTokens: parseInt(chatbot.aiConfig?.maxTokens) || 150,
       });
 
       // Create system prompt for the agent
@@ -344,10 +344,9 @@ Behavior Guidelines:
         }
       }
       
-      // Create prompt with RAG context if available
-      const promptMessages = [
-        ['system', linkedDocuments.length > 0 
-          ? `${systemPrompt}
+      // Build the complete system prompt with RAG context
+      const completeSystemPrompt = linkedDocuments.length > 0 
+        ? `${systemPrompt}
 
 Context from knowledge base:
 ${ragContext}
@@ -358,27 +357,13 @@ CRITICAL INSTRUCTIONS:
 - If the context contains relevant information, use it in your response
 - If asked about something not in the context or tools, admit you don't know
 - Stay in character as ${chatbot.agentName || 'Assistant'}`
-          : systemPrompt
-        ],
-        new MessagesPlaceholder('chat_history'),
-        ['human', '{input}'],
-        new MessagesPlaceholder('agent_scratchpad'),
-      ];
-      
-      const prompt = ChatPromptTemplate.fromMessages(promptMessages);
+        : systemPrompt;
 
-      // Create the agent
-      const agent = await createOpenAIFunctionsAgent({
+      // Create the modern React agent using LangGraph
+      const agentExecutor = createReactAgent({
         llm: model,
         tools: langchainTools,
-        prompt,
-      });
-
-      // Create agent executor
-      const agentExecutor = new AgentExecutor({
-        agent,
-        tools: langchainTools,
-        verbose: true,
+        stateModifier: completeSystemPrompt,
       });
 
       // Execute the agent
@@ -388,16 +373,25 @@ CRITICAL INSTRUCTIONS:
       });
       
       const result = await agentExecutor.invoke({
-        input: message,
-        chat_history: chatHistory,
+        messages: [
+          ...chatHistory.map(([role, content]) => ({
+            role: role === 'human' ? 'user' : 'assistant',
+            content
+          })),
+          { role: 'user', content: message }
+        ]
       });
+
+      // Extract the final message content
+      const finalMessage = result.messages[result.messages.length - 1];
+      const output = finalMessage?.content || '';
 
       logger.info('📤 Agent execution completed', {
-        output: result.output,
-        outputLength: result.output?.length || 0
+        output: output,
+        outputLength: output?.length || 0
       });
 
-      return result.output.trim();
+      return output.trim();
 
     } catch (error) {
       logger.error('Error with LangChain function calling:', error);
