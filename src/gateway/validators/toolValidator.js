@@ -33,25 +33,17 @@ const createToolSchema = Joi.object({
     .max(1000)
     .required(),
   category: Joi.string()
-    .valid('CUSTOM', 'EXTERNAL')
+    .valid('EXTERNAL')
     .required(),
   schema: toolSchemaValidation.required(),
   config: Joi.object().default({}),
   endpoint: Joi.string()
     .uri()
-    .when('category', {
-      is: 'EXTERNAL',
-      then: Joi.required(),
-      otherwise: Joi.optional(),
-    }),
+    .required(),
   method: Joi.string()
     .valid('GET', 'POST', 'PUT', 'PATCH', 'DELETE')
     .default('POST')
-    .when('category', {
-      is: 'EXTERNAL',
-      then: Joi.required(),
-      otherwise: Joi.optional(),
-    }),
+    .required(),
   headers: Joi.object().default({}),
   timeout: Joi.number()
     .integer()
@@ -93,7 +85,7 @@ const updateToolSchema = Joi.object({
 const getToolsSchema = Joi.object({
   page: Joi.number().integer().min(1).default(1),
   limit: Joi.number().integer().min(1).max(100).default(20),
-  category: Joi.string().valid('CUSTOM', 'EXTERNAL').optional(),
+  category: Joi.string().valid('EXTERNAL').optional(),
   search: Joi.string().max(100).optional(),
   includePublic: Joi.string().valid('true', 'false').default('true'),
 });

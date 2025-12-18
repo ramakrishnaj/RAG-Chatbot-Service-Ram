@@ -205,9 +205,9 @@ paths:
                   agentName: "Sarah"
                   welcomeMessage: "Hello! How can I help you today?"
                   aiConfig:
-                    model: "gpt-3.5-turbo"
+                    model: "gpt-4o-mini"
                     temperature: 0.7
-                    maxTokens: 150
+                    maxTokens: 1500
                     systemPrompt: "You are a helpful assistant.\\nAlways be polite and professional."
           application/x-www-form-urlencoded:
             schema:
@@ -233,7 +233,7 @@ paths:
                   example: "#0056b3"
                 aiConfig[model]:
                   type: string
-                  example: "gpt-3.5-turbo"
+                  example: "gpt-4o-mini"
                 aiConfig[temperature]:
                   type: number
                   example: 0.7

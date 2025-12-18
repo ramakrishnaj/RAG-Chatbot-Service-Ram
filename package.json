@@ -25,8 +25,8 @@
   },
   "dependencies": {
     "@langchain/community": "^0.3.58",
-    "@langchain/core": "^0.3.21",
-    "@langchain/openai": "^0.3.12",
+    "@langchain/core": "^0.3.79",
+    "@langchain/openai": "^0.3.17",
     "@langchain/pinecone": "^0.1.1",
     "@pinecone-database/pinecone": "^3.0.3",
     "@prisma/client": "^5.22.0",
@@ -42,7 +42,7 @@
     "express-slow-down": "^2.0.3",
     "helmet": "^8.0.0",
     "joi": "^17.13.3",
-    "langchain": "^0.3.7",
+    "langchain": "^0.3.36",
     "morgan": "^1.10.0",
     "multer": "^1.4.5-lts.1",
     "pdf-parse": "^1.1.1",
@@ -53,7 +53,8 @@
     "swagger-ui-express": "^5.0.1",
     "uuid": "^11.0.3",
     "winston": "^3.17.0",
-    "winston-daily-rotate-file": "^5.0.0"
+    "winston-daily-rotate-file": "^5.0.0",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@eslint/js": "^9.16.0",

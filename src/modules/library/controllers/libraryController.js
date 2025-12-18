@@ -33,9 +33,10 @@ class LibraryController {
 
       // Process each uploaded file
       for (const file of files) {
+        let uploadResult = null;
         try {
           // Upload file to Supabase Storage
-          const uploadResult = await supabaseManager.uploadFile(
+          uploadResult = await supabaseManager.uploadFile(
             file.buffer,
             file.originalname,
             userId,
@@ -62,13 +63,16 @@ class LibraryController {
               userId,
               title: title || file.originalname.replace(/\.[^/.]+$/, ""), // Remove extension for title
               description: description || null,
+              filename: uploadResult.key.split('/').pop(), // Required field from schema
               originalName: file.originalname,
               fileName: uploadResult.key.split('/').pop(),
+              size: uploadResult.size, // Required field from schema
               fileSize: uploadResult.size,
               mimeType: file.mimetype,
               storageKey: uploadResult.key,
               storageBucket: uploadResult.bucket,
               storageUrl: uploadResult.publicUrl,
+              storagePath: uploadResult.key, // Required field from schema
               status: 'UPLOADED',
               tags: parsedTags,
               processingMetadata: {

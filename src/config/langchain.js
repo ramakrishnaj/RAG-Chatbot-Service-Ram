@@ -34,7 +34,7 @@ class LangChainManager {
       // Initialize OpenAI Chat Model
       this.openai = new ChatOpenAI({
         openAIApiKey: config.langchain.openaiApiKey,
-        modelName: config.langchain.defaultModel || 'gpt-3.5-turbo',
+        modelName: config.langchain.defaultModel || 'gpt-4o-mini',
         temperature: config.langchain.defaultTemperature || 0.7,
         maxTokens: config.langchain.defaultMaxTokens || 150,
       });
@@ -74,7 +74,7 @@ class LangChainManager {
 
     return new ChatOpenAI({
       openAIApiKey: this.openai.openAIApiKey,
-      modelName: config.model || 'gpt-3.5-turbo',
+      modelName: config.model || 'gpt-4o-mini',
       temperature: config.temperature || 0.7,
       maxTokens: config.maxTokens || 150,
     });

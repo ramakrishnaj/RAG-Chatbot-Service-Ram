@@ -76,9 +76,9 @@ const CHATBOT_LIMITS = {
 
 // AI Model Configuration
 const AI_MODELS = {
-  GPT_3_5_TURBO: 'gpt-3.5-turbo',
+  GPT_4O_MINI: 'gpt-4o-mini',
   GPT_4: 'gpt-4',
-  GPT_4_TURBO: 'gpt-4-turbo',
+  GPT_4_MINI: 'gpt-4-mini',
 };
 
 const AI_LIMITS = {

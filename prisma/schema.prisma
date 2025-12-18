@@ -114,6 +114,16 @@ model Document {
   mimeType    String   @map("mime_type") @db.VarChar(100)
   size        Int      // File size in bytes
   
+  // Additional fields from library controller
+  title       String?  @db.VarChar(255)
+  description String?  @db.Text
+  fileName    String   @map("file_name") @db.VarChar(255)
+  fileSize    Int      @map("file_size")
+  storageKey  String   @map("storage_key") @db.Text
+  storageBucket String @map("storage_bucket") @db.VarChar(100)
+  tags        Json     @default("[]")
+  processingMetadata Json @default("{}") @map("processing_metadata")
+  
   // Storage Information
   storageUrl  String   @map("storage_url") @db.Text
   storagePath String   @map("storage_path") @db.Text
@@ -122,6 +132,8 @@ model Document {
   status      DocumentStatus @default(PENDING)
   extractedText String?      @map("extracted_text") @db.Text
   chunkCount  Int           @default(0) @map("chunk_count")
+  vectorCount Int           @default(0) @map("vector_count")
+  embeddingModel String?    @map("embedding_model") @db.VarChar(100)
   
   // Metadata
   metadata    Json          @default("{}")
@@ -152,6 +164,8 @@ model ChatbotDocument {
   // Configuration
   isActive   Boolean  @default(true) @map("is_active")
   priority   Int      @default(5)              // 1-10, higher = more relevant
+  addedBy    String   @map("added_by")         // User who linked the document
+  config     Json     @default("{}")           // Link-specific configuration
   
   @@unique([chatbotId, documentId])
   @@index([chatbotId, isActive])
@@ -182,6 +196,7 @@ model Tool {
   endpoint    String?  @db.Text                 // For external tools
   headers     Json     @default("{}")           // HTTP headers for external tools
   method      String?  @default("POST") @db.VarChar(10) // HTTP method
+  timeout     Int      @default(30)             // Timeout in seconds (1-300)
   
   // Status
   isActive    Boolean  @default(true) @map("is_active")
@@ -234,7 +249,7 @@ model ToolCall {
   messageId String  @map("message_id")
   message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
   toolId    String  @map("tool_id")
-  tool      Tool    @relation(fields: [toolId], references: [id])
+  tool      Tool    @relation(fields: [toolId], references: [id], onDelete: Cascade)
 
   // Call Details
   functionName String @map("function_name") @db.VarChar(100)   // Called function name
@@ -265,6 +280,7 @@ enum MessageSender {
 }
 
 enum DocumentStatus {
+  UPLOADED    // File uploaded to storage
   PENDING     // Uploaded, waiting for processing
   PROCESSING  // Currently being processed
   COMPLETED   // Successfully processed and indexed

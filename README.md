@@ -28,7 +28,7 @@ This enterprise-grade microservice provides:
 
 ### 🧠 AI & Machine Learning ✅ IMPLEMENTED
 - ✅ **LangChain Integration**: Full LangChain framework integration
-- ✅ **OpenAI GPT Models**: Support for GPT-3.5-turbo, GPT-4, and GPT-4-turbo
+- ✅ **OpenAI GPT Models**: Support for GPT-4o-mini, GPT-4, and GPT-4-turbo
 - ✅ **RAG System**: Retrieval-Augmented Generation with document context
 - ✅ **Vector Embeddings**: Pinecone vector database integration
 - ✅ **Semantic Search**: Advanced document similarity search
@@ -137,7 +137,7 @@ This enterprise-grade microservice provides:
 | `REDIS_DB` | Redis database number | No | `0` |
 | **AI Configuration** |
 | `OPENAI_API_KEY` | OpenAI API key | Yes | - |
-| `OPENAI_MODEL` | Default GPT model | No | `gpt-3.5-turbo` |
+| `OPENAI_MODEL` | Default GPT model | No | `gpt-4o-mini` |
 | `OPENAI_TEMPERATURE` | AI response creativity | No | `0.7` |
 | `OPENAI_MAX_TOKENS` | Max response length | No | `150` |
 | **Vector Database** |

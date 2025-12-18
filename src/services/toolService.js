@@ -288,6 +288,19 @@ class ToolService {
         throw new Error('Cannot delete tool that is attached to chatbots. Please detach it first.');
       }
 
+      // Delete related tool calls first (cascade delete)
+      const toolCallsCount = await this.prisma.toolCall.count({
+        where: { toolId },
+      });
+
+      if (toolCallsCount > 0) {
+        logger.info(`Deleting ${toolCallsCount} tool call records for tool ${toolId}`);
+        await this.prisma.toolCall.deleteMany({
+          where: { toolId },
+        });
+      }
+
+      // Now delete the tool
       await this.prisma.tool.delete({
         where: { id: toolId },
       });
@@ -482,14 +495,46 @@ class ToolService {
 
       logger.info('Tool test requested', { toolId, userId, toolName: tool.name });
 
-      // For custom/external tools, return mock response for now
-      return {
-        success: true,
-        message: 'Custom/External tool test functionality will be implemented in the execution engine',
-        tool: tool.name,
-        parameters: testParameters,
-        executedAt: new Date().toISOString()
-      };
+      // Only handle EXTERNAL tools (CUSTOM tools would need custom implementation)
+      if (tool.category === 'EXTERNAL') {
+        const externalToolExecutor = require('./externalToolExecutor');
+        
+        // Validate parameters against schema
+        const validation = externalToolExecutor.validateParameters(tool, testParameters);
+        if (!validation.valid) {
+          return {
+            success: false,
+            message: 'Parameter validation failed',
+            errors: validation.errors,
+            tool: tool.name,
+            parameters: testParameters,
+            executedAt: new Date().toISOString()
+          };
+        }
+
+        // Execute the external tool
+        const result = await externalToolExecutor.testExternalTool(tool, testParameters);
+        
+        return {
+          success: result.success,
+          message: result.success ? 'Tool executed successfully' : 'Tool execution failed',
+          tool: tool.name,
+          parameters: testParameters,
+          result: result.result,
+          error: result.error,
+          duration: result.duration,
+          executedAt: new Date().toISOString()
+        };
+      } else {
+        // CUSTOM tools would need custom implementation
+        return {
+          success: false,
+          message: 'CUSTOM tools are not supported in this implementation. Only EXTERNAL tools are handled.',
+          tool: tool.name,
+          parameters: testParameters,
+          executedAt: new Date().toISOString()
+        };
+      }
     } catch (error) {
       logger.error('Error testing tool:', error);
       throw error;

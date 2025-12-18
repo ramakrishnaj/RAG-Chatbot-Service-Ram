@@ -167,7 +167,7 @@ All API responses follow a consistent format:
           aiConfig: {
             type: 'object',
             properties: {
-              model: { type: 'string', enum: ['gpt-3.5-turbo', 'gpt-4', 'gpt-4-turbo'] },
+              model: { type: 'string', enum: ['gpt-4o-mini', 'gpt-4', 'gpt-4-turbo'] },
               temperature: { type: 'number', minimum: 0, maximum: 2, example: 0.7 },
               maxTokens: { type: 'number', minimum: 50, maximum: 1000, example: 150 },
               systemPrompt: { type: 'string', example: 'You are a helpful customer support assistant.' }
@@ -217,7 +217,7 @@ All API responses follow a consistent format:
           aiConfig: {
             type: 'object',
             properties: {
-              model: { type: 'string', enum: ['gpt-3.5-turbo', 'gpt-4', 'gpt-4-turbo'] },
+              model: { type: 'string', enum: ['gpt-4o-mini', 'gpt-4', 'gpt-4-'] },
               temperature: { type: 'number', minimum: 0, maximum: 2 },
               maxTokens: { type: 'number', minimum: 50, maximum: 1000 },
               systemPrompt: { type: 'string', maxLength: 2000 }

@@ -54,7 +54,7 @@ const config = {
     openaiApiKey: process.env.OPENAI_API_KEY,
     tracingV2: process.env.LANGCHAIN_TRACING_V2 === 'true',
     langchainApiKey: process.env.LANGCHAIN_API_KEY,
-    defaultModel: process.env.OPENAI_MODEL || 'gpt-3.5-turbo',
+    defaultModel: process.env.OPENAI_MODEL || 'gpt-4o-mini',
     defaultTemperature: parseFloat(process.env.OPENAI_TEMPERATURE) || 0.7,
     defaultMaxTokens: parseInt(process.env.OPENAI_MAX_TOKENS, 10) || 150,
   },

@@ -7,6 +7,7 @@ const { v4: uuidv4 } = require('uuid');
 
 const prismaManager = require('../../../config/prisma');
 const langchainManager = require('../../../config/langchain');
+const LangChainToolAdapter = require('../../../services/langchainToolAdapter');
 const logger = require('../../../utils/logger');
 
 class ChatService {
@@ -125,7 +126,8 @@ class ChatService {
         chatChain,
         message,
         conversation.messages,
-        conversation.chatbot
+        conversation.chatbot,
+        userMessage.id
       );
 
       // Save assistant message
@@ -136,7 +138,7 @@ class ChatService {
           sender: 'BOT',
           content: response,
           metadata: {
-            model: conversation.chatbot.aiConfig?.model || 'gpt-3.5-turbo',
+            model: conversation.chatbot.aiConfig?.model || 'gpt-4o-mini',
             timestamp: new Date().toISOString(),
           },
         },
@@ -180,9 +182,12 @@ class ChatService {
       // Get system prompt
       const systemPrompt = this.buildSystemPrompt(chatbot);
 
+      // Get attached tools
+      const chatbotTools = await this.getChatbotTools(chatbot.id);
+
       // Create chat model with chatbot-specific config
       const chatModel = langchainManager.getChatModel({
-        model: chatbot.aiConfig?.model || 'gpt-3.5-turbo',
+        model: chatbot.aiConfig?.model || 'gpt-4o-mini',
         temperature: chatbot.aiConfig?.temperature || 0.7,
         maxTokens: chatbot.aiConfig?.maxTokens || 150,
       });
@@ -193,13 +198,13 @@ class ChatService {
       const linkedDocuments = await this.getLinkedDocuments(chatbot.id);
 
       if (linkedDocuments.length > 0) {
-        // Create RAG-enabled chat chain
-        chatChain = await this.createRAGChain(chatbot, systemPrompt, chatModel);
-        logger.info(`Created RAG chain for chatbot ${chatbot.id} with ${linkedDocuments.length} documents`);
+        // Create RAG-enabled chat chain with tools
+        chatChain = await this.createRAGChain(chatbot, systemPrompt, chatModel, chatbotTools);
+        logger.info(`Created RAG chain for chatbot ${chatbot.id} with ${linkedDocuments.length} documents and ${chatbotTools.length} tools`);
       } else {
-        // Create simple chat chain without RAG
-        chatChain = await this.createSimpleChatChain(systemPrompt, chatModel);
-        logger.info(`Created simple chat chain for chatbot ${chatbot.id}`);
+        // Create simple chat chain with tools
+        chatChain = await this.createSimpleChatChain(systemPrompt, chatModel, chatbotTools);
+        logger.info(`Created simple chat chain for chatbot ${chatbot.id} with ${chatbotTools.length} tools`);
       }
 
       // Cache the chain
@@ -246,10 +251,13 @@ Behavior Guidelines:
   }
 
   /**
-   * Generate response using the chat chain
+   * Generate response using LangChain with proper function calling
    */
-  async generateResponse(chatChain, message, conversationHistory, chatbot) {
+  async generateResponse(chatChain, message, conversationHistory, chatbot, messageId = null) {
     try {
+      // Get chatbot tools for LangChain function calling
+      const chatbotTools = await this.getChatbotTools(chatbot.id);
+
       // Format conversation history for LangChain
       const chatHistory = [];
       
@@ -271,13 +279,17 @@ Behavior Guidelines:
       // Add current message
       chatHistory.push(['human', message]);
 
-      // Invoke the chain with proper message history
-      const response = await chatChain.invoke({
-        question: message,
-        chat_history: chatHistory,
-      });
-
-      return response.trim();
+      // If chatbot has tools, use LangChain function calling
+      if (chatbotTools.length > 0) {
+        return await this.generateResponseWithLangChainTools(chatChain, message, chatHistory, chatbotTools, chatbot, messageId);
+      } else {
+        // No tools - use regular chat chain
+        const response = await chatChain.invoke({
+          question: message,
+          chat_history: chatHistory,
+        });
+        return response.trim();
+      }
 
     } catch (error) {
       logger.error('Error generating response:', error);
@@ -286,6 +298,119 @@ Behavior Guidelines:
       return `I apologize, but I'm having trouble processing your request right now. Please try again in a moment.`;
     }
   }
+
+  /**
+   * Generate response with LangChain function calling
+   */
+  async generateResponseWithLangChainTools(chatChain, message, chatHistory, chatbotTools, chatbot, messageId) {
+    try {
+      const { ChatOpenAI } = require('@langchain/openai');
+      const { AgentExecutor, createOpenAIFunctionsAgent } = require('langchain/agents');
+      const { ChatPromptTemplate, MessagesPlaceholder } = require('@langchain/core/prompts');
+
+      // Convert external tools to LangChain tools
+      const langchainTools = LangChainToolAdapter.createLangChainTools(chatbotTools, messageId);
+      
+      logger.info('🛠️ Created LangChain tools', {
+        toolCount: langchainTools.length,
+        toolNames: langchainTools.map(t => t.name)
+      });
+
+      // Create a function calling enabled model (no manual binding needed)
+      const model = new ChatOpenAI({
+        openAIApiKey: process.env.OPENAI_API_KEY,
+        modelName: 'gpt-4o-mini',
+        temperature: 0.7,
+      });
+
+      // Create system prompt for the agent
+      const systemPrompt = this.buildSystemPrompt(chatbot);
+      
+      // Check if chatbot has linked documents for RAG
+      const linkedDocuments = await this.getLinkedDocuments(chatbot.id);
+      let ragContext = '';
+      
+      if (linkedDocuments.length > 0) {
+        // Retrieve relevant context from knowledge base
+        try {
+          ragContext = await this.retrieveRelevantContext(chatbot.id, message);
+          logger.info('📚 Retrieved RAG context for agent', {
+            contextLength: ragContext.length,
+            linkedDocuments: linkedDocuments.length
+          });
+        } catch (error) {
+          logger.warn('Error retrieving RAG context for agent:', error);
+          ragContext = 'No relevant context found in knowledge base.';
+        }
+      }
+      
+      // Create prompt with RAG context if available
+      const promptMessages = [
+        ['system', linkedDocuments.length > 0 
+          ? `${systemPrompt}
+
+Context from knowledge base:
+${ragContext}
+
+CRITICAL INSTRUCTIONS:
+- You MUST prioritize information from the above context when available
+- Use tools when you need external data or real-time information
+- If the context contains relevant information, use it in your response
+- If asked about something not in the context or tools, admit you don't know
+- Stay in character as ${chatbot.agentName || 'Assistant'}`
+          : systemPrompt
+        ],
+        new MessagesPlaceholder('chat_history'),
+        ['human', '{input}'],
+        new MessagesPlaceholder('agent_scratchpad'),
+      ];
+      
+      const prompt = ChatPromptTemplate.fromMessages(promptMessages);
+
+      // Create the agent
+      const agent = await createOpenAIFunctionsAgent({
+        llm: model,
+        tools: langchainTools,
+        prompt,
+      });
+
+      // Create agent executor
+      const agentExecutor = new AgentExecutor({
+        agent,
+        tools: langchainTools,
+        verbose: true,
+      });
+
+      // Execute the agent
+      logger.info('🚀 Executing LangChain agent', {
+        input: message,
+        toolCount: langchainTools.length
+      });
+      
+      const result = await agentExecutor.invoke({
+        input: message,
+        chat_history: chatHistory,
+      });
+
+      logger.info('📤 Agent execution completed', {
+        output: result.output,
+        outputLength: result.output?.length || 0
+      });
+
+      return result.output.trim();
+
+    } catch (error) {
+      logger.error('Error with LangChain function calling:', error);
+      
+      // Fallback to regular chat
+      const response = await chatChain.invoke({
+        question: message,
+        chat_history: chatHistory,
+      });
+      return response.trim();
+    }
+  }
+
 
 
 
@@ -416,9 +541,40 @@ Behavior Guidelines:
   }
 
   /**
+   * Get attached tools for a chatbot
+   */
+  async getChatbotTools(chatbotId) {
+    try {
+      const chatbotTools = await this.prisma.chatbotTool.findMany({
+        where: {
+          chatbotId,
+          isEnabled: true,
+        },
+        include: {
+          tool: true,
+        },
+        orderBy: [
+          { priority: 'desc' },
+          { createdAt: 'asc' },
+        ],
+      });
+
+      // Filter only active EXTERNAL tools
+      const activeExternalTools = chatbotTools.filter(
+        (ct) => ct.tool.isActive && ct.tool.category === 'EXTERNAL'
+      );
+
+      return activeExternalTools;
+    } catch (error) {
+      logger.error('Error getting chatbot tools:', error);
+      return [];
+    }
+  }
+
+  /**
    * Create RAG chain for chatbot with knowledge base
    */
-  async createRAGChain(chatbot, systemPrompt, chatModel) {
+  async createRAGChain(chatbot, systemPrompt, chatModel, chatbotTools = []) {
     const { ChatPromptTemplate, MessagesPlaceholder } = require('@langchain/core/prompts');
     const { RunnableSequence, RunnablePassthrough } = require('@langchain/core/runnables');
     const { StringOutputParser } = require('@langchain/core/output_parsers');
@@ -469,7 +625,7 @@ CRITICAL INSTRUCTIONS:
   /**
    * Create simple chat chain without RAG
    */
-  async createSimpleChatChain(systemPrompt, chatModel) {
+  async createSimpleChatChain(systemPrompt, chatModel, chatbotTools = []) {
     const { ChatPromptTemplate, MessagesPlaceholder } = require('@langchain/core/prompts');
     const { StringOutputParser } = require('@langchain/core/output_parsers');
 

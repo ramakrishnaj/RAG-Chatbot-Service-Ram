@@ -59,7 +59,7 @@ class ChatbotService {
 
       // Prepare AI configuration with the system prompt
       const aiConfig = {
-        model: 'gpt-3.5-turbo',
+        model: 'gpt-4o-mini',
         temperature: 0.7,
         maxTokens: 150,
         systemPrompt: systemPrompt || 'You are a helpful AI assistant. Be friendly, concise, and helpful.',

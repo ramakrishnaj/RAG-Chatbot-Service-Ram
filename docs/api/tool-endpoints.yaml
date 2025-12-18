@@ -30,7 +30,7 @@ paths:
           name: category
           schema:
             type: string
-            enum: [CUSTOM, EXTERNAL]
+            enum: [EXTERNAL]
           description: Filter by tool category
         - in: query
           name: search
@@ -83,50 +83,150 @@ paths:
             schema:
               $ref: '#/components/schemas/ToolCreateRequest'
             examples:
-              custom_api_tool:
-                summary: Custom API integration tool
-                value:
-                  name: "get_company_info"
-                  displayName: "Get Company Information"
-                  description: "Fetches company information from internal CRM system"
-                  category: "CUSTOM"
-                  schema:
-                    type: "object"
-                    properties:
-                      company_id:
-                        type: "string"
-                        description: "Company ID in CRM system"
-                      include_contacts:
-                        type: "boolean"
-                        description: "Include contact information"
-                        default: false
-                    required: ["company_id"]
-                  config:
-                    timeout: 15
-                    retries: 2
-              external_webhook_tool:
-                summary: External webhook tool
-                value:
-                  name: "notify_slack"
-                  displayName: "Send Slack Notification"
-                  description: "Send notification to Slack channel via webhook"
-                  category: "EXTERNAL"
-                  endpoint: "https://hooks.slack.com/services/YOUR/WEBHOOK/URL"
-                  method: "POST"
-                  schema:
-                    type: "object"
-                    properties:
-                      message:
-                        type: "string"
-                        description: "Message to send"
-                      channel:
-                        type: "string"
-                        description: "Slack channel name"
-                        default: "#general"
-                    required: ["message"]
-                  headers:
-                    Content-Type: "application/json"
-                  timeout: 10
+    external_api_tool:
+      summary: External API integration tool
+      value:
+        name: "get_weather"
+        displayName: "Get Weather Information"
+        description: "Fetches current weather information for any city"
+        category: "EXTERNAL"
+        endpoint: "https://api.openweathermap.org/data/2.5/weather"
+        method: "GET"
+        schema:
+          type: "object"
+          properties:
+            q:
+              type: "string"
+              description: "City name (e.g., 'London,UK')"
+              x-parameter-location: "query"
+            units:
+              type: "string"
+              enum: ["metric", "imperial"]
+              default: "metric"
+              description: "Temperature units"
+              x-parameter-location: "query"
+          required: ["q"]
+        headers:
+          Authorization: "Bearer YOUR_OPENWEATHER_API_KEY"
+        timeout: 10
+    
+    post_api_tool:
+      summary: POST API with body parameters
+      value:
+        name: "create_user"
+        displayName: "Create User Account"
+        description: "Creates a new user account in the system"
+        category: "EXTERNAL"
+        endpoint: "https://api.example.com/users"
+        method: "POST"
+        schema:
+          type: "object"
+          properties:
+            name:
+              type: "string"
+              description: "User's full name"
+              x-parameter-location: "body"
+            email:
+              type: "string"
+              description: "User's email address"
+              x-parameter-location: "body"
+            department:
+              type: "string"
+              description: "User's department"
+              x-parameter-location: "body"
+          required: ["name", "email"]
+        headers:
+          Authorization: "Bearer YOUR_API_KEY"
+          Content-Type: "application/json"
+        timeout: 15
+
+    path_params_tool:
+      summary: API with path parameters
+      value:
+        name: "get_user_profile"
+        displayName: "Get User Profile"
+        description: "Retrieves user profile information by user ID"
+        category: "EXTERNAL"
+        endpoint: "https://api.example.com/users/{userId}/profile"
+        method: "GET"
+        schema:
+          type: "object"
+          properties:
+            userId:
+              type: "string"
+              description: "Unique user identifier"
+              x-parameter-location: "path"
+            include_permissions:
+              type: "boolean"
+              description: "Include user permissions in response"
+              x-parameter-location: "query"
+              default: false
+          required: ["userId"]
+        headers:
+          Authorization: "Bearer YOUR_API_KEY"
+        timeout: 10
+
+    mixed_params_tool:
+      summary: API with mixed parameter types
+      value:
+        name: "update_user_settings"
+        displayName: "Update User Settings"
+        description: "Updates user settings with mixed parameter types"
+        category: "EXTERNAL"
+        endpoint: "https://api.example.com/users/{userId}/settings"
+        method: "PUT"
+        schema:
+          type: "object"
+          properties:
+            userId:
+              type: "string"
+              description: "User ID in URL path"
+              x-parameter-location: "path"
+            theme:
+              type: "string"
+              description: "UI theme preference"
+              x-parameter-location: "body"
+            notifications:
+              type: "boolean"
+              description: "Enable notifications"
+              x-parameter-location: "body"
+            version:
+              type: "string"
+              description: "API version"
+              x-parameter-location: "query"
+              default: "v1"
+            x-client-id:
+              type: "string"
+              description: "Client identifier"
+              x-parameter-location: "header"
+          required: ["userId", "theme"]
+        headers:
+          Authorization: "Bearer YOUR_API_KEY"
+        timeout: 20
+
+    external_webhook_tool:
+      summary: External webhook tool
+      value:
+        name: "notify_slack"
+        displayName: "Send Slack Notification"
+        description: "Send notification to Slack channel via webhook"
+        category: "EXTERNAL"
+        endpoint: "https://hooks.slack.com/services/YOUR/WEBHOOK/URL"
+        method: "POST"
+        schema:
+          type: "object"
+          properties:
+            message:
+              type: "string"
+              description: "Message to send"
+            channel:
+              type: "string"
+              description: "Slack channel name"
+              default: "#general"
+          required: ["message"]
+        headers:
+          Content-Type: "application/json"
+        timeout: 10
       responses:
         201:
           description: Tool created successfully
@@ -485,8 +585,8 @@ components:
           example: "Fetches current weather information for a specific location"
         category:
           type: string
-          enum: [CUSTOM, EXTERNAL]
-          example: "CUSTOM"
+          enum: [EXTERNAL]
+          example: "EXTERNAL"
           description: "Tool category"
         schema:
           type: object
@@ -576,8 +676,8 @@ components:
           description: "Tool description"
         category:
           type: string
-          enum: [CUSTOM, EXTERNAL]
-          example: "CUSTOM"
+          enum: [EXTERNAL]
+          example: "EXTERNAL"
           description: "Tool category"
         schema:
           type: object
