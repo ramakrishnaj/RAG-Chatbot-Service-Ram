@@ -20,28 +20,83 @@ class RedisManager {
    */
   async connect() {
     try {
-      // Main Redis client
-      this.client = redis.createClient({
+      console.log('[REDIS] Creating Redis client with config:', {
         host: config.redis.host,
         port: config.redis.port,
-        password: config.redis.password,
+        hasPassword: !!config.redis.password,
         db: config.redis.db,
-        retryDelayOnFailover: config.redis.retryDelayOnFailover,
-        maxRetriesPerRequest: config.redis.maxRetriesPerRequest,
       });
+
+      // Redis v4 configuration format
+      // Check if password is provided and not empty string
+      const hasPassword = config.redis.password && 
+                        config.redis.password !== '' && 
+                        config.redis.password.trim() !== '';
+
+      // Build Redis configuration
+      const redisConfig = {
+        socket: {
+          host: config.redis.host,
+          port: config.redis.port,
+          connectTimeout: 10000, // 10 second timeout
+          reconnectStrategy: (retries) => {
+            if (retries > 3) {
+              console.log('[REDIS] Max reconnection attempts reached');
+              return new Error('Max reconnection attempts reached');
+            }
+            return Math.min(retries * 100, 3000);
+          },
+        },
+        database: config.redis.db,
+      };
+
+      // Only add password if it's set and not empty
+      if (hasPassword) {
+        redisConfig.password = config.redis.password;
+        console.log('[REDIS] Password provided (length:', config.redis.password.length, ')');
+      } else {
+        console.log('[REDIS] No password provided (Redis without auth)');
+      }
+
+      console.log('[REDIS] Final config:', {
+        host: redisConfig.socket.host,
+        port: redisConfig.socket.port,
+        database: redisConfig.database,
+        hasPassword: !!redisConfig.password,
+      });
+
+      // Main Redis client
+      this.client = redis.createClient(redisConfig);
 
       // Pub/Sub clients (separate connections for pub/sub)
       this.subscriber = this.client.duplicate();
       this.publisher = this.client.duplicate();
 
-      // Setup event handlers
+      // Setup event handlers BEFORE connecting
       this.setupEventHandlers();
 
-      // Connect all clients
+      console.log('[REDIS] Connecting clients...');
+      
+      // Connect all clients with timeout
+      const connectWithTimeout = (clientPromise, clientName, timeoutMs = 10000) => {
+        return Promise.race([
+          clientPromise.then(() => {
+            console.log(`[REDIS] ${clientName} connected successfully`);
+            return clientPromise;
+          }),
+          new Promise((_, reject) => {
+            setTimeout(() => {
+              console.error(`[REDIS] ${clientName} connection timeout after ${timeoutMs}ms`);
+              reject(new Error(`${clientName} connection timeout after ${timeoutMs}ms`));
+            }, timeoutMs);
+          })
+        ]);
+      };
+
       await Promise.all([
-        this.client.connect(),
-        this.subscriber.connect(),
-        this.publisher.connect(),
+        connectWithTimeout(this.client.connect(), 'Main client'),
+        connectWithTimeout(this.subscriber.connect(), 'Subscriber client'),
+        connectWithTimeout(this.publisher.connect(), 'Publisher client'),
       ]);
 
       this.isConnected = true;

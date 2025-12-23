@@ -90,13 +90,12 @@ All API responses follow a consistent format:
     }
   },
   servers: [
+    // Default server - will be dynamically updated based on request
     {
-      url: `http://localhost:${config.server.port}`,
-      description: 'Development server'
-    },
-    {
-      url: 'https://api.chatbot.example.com',
-      description: 'Production server'
+      url: process.env.SWAGGER_SERVER_URL || 
+           process.env.RENDER_EXTERNAL_URL || 
+           `http://localhost:${config.server.port}`,
+      description: 'API Server'
     }
   ],
   components: {

@@ -42,43 +42,72 @@ class ChatbotMicroservice {
    */
   async initialize() {
     try {
+      console.log('[INIT] Starting Chatbot Microservice initialization...');
       logger.info('🚀 Starting Chatbot Microservice...');
       
+      console.log('[INIT] Step 1: Initializing Prisma (PostgreSQL)...');
       // Initialize database connections
       await this.initializePrisma();
+      console.log('[INIT] ✅ Prisma initialized');
       
+      console.log('[INIT] Step 2: Initializing Redis (optional)...');
       // Initialize Redis (optional)
       await this.initializeRedis();
+      console.log('[INIT] ✅ Redis initialization complete');
       
+      console.log('[INIT] Step 3: Initializing LangChain (optional)...');
       // Initialize LangChain
       await this.initializeLangChain();
+      console.log('[INIT] ✅ LangChain initialization complete');
       
+      console.log('[INIT] Step 4: Initializing Supabase (optional)...');
       // Initialize Supabase Storage
       await this.initializeSupabase();
+      console.log('[INIT] ✅ Supabase initialization complete');
       
+      console.log('[INIT] Step 5: Initializing Job Queues (optional)...');
       // Initialize Job Queues
       await this.initializeQueues();
+      console.log('[INIT] ✅ Job queues initialization complete');
       
+      console.log('[INIT] Step 6: Starting Background Workers (optional)...');
       // Start Background Workers
       await this.startWorkers();
+      console.log('[INIT] ✅ Background workers started');
       
+      console.log('[INIT] Step 7: Setting up Express...');
       // Setup Express application
       this.setupExpress();
+      console.log('[INIT] ✅ Express setup complete');
       
+      console.log('[INIT] Step 8: Setting up Socket.IO...');
       // Setup Socket.IO
       this.setupSocketIO();
+      console.log('[INIT] ✅ Socket.IO setup complete');
       
+      console.log('[INIT] Step 9: Setting up routes...');
       // Setup routes
       this.setupRoutes();
+      console.log('[INIT] ✅ Routes setup complete');
       
+      console.log('[INIT] Step 10: Setting up error handling...');
       // Setup error handling
       this.setupErrorHandling();
+      console.log('[INIT] ✅ Error handling setup complete');
       
       this.isInitialized = true;
+      console.log('[INIT] ✅✅✅ Microservice initialized successfully!');
       logger.info('✅ Microservice initialized successfully');
       
     } catch (error) {
-      logger.error('❌ Failed to initialize microservice:', error);
+      console.error('[INIT ERROR] Failed to initialize microservice:', error);
+      console.error('[INIT ERROR] Error message:', error.message);
+      console.error('[INIT ERROR] Error stack:', error.stack);
+      try {
+        logger.error('❌ Failed to initialize microservice:', error);
+      } catch (logError) {
+        console.error('[INIT ERROR] Logger also failed:', logError);
+      }
       throw error;
     }
   }
@@ -88,15 +117,23 @@ class ChatbotMicroservice {
    */
   async initializePrisma() {
     try {
+      console.log('[PRISMA] Attempting to connect to database...');
+      console.log('[PRISMA] DATABASE_URL exists:', !!process.env.DATABASE_URL);
       await prismaManager.connect();
+      console.log('[PRISMA] ✅ Database connection established');
       
       // Run health check
+      console.log('[PRISMA] Running health check...');
       const healthCheck = await prismaManager.healthCheck();
       if (!healthCheck.healthy) {
+        console.error('[PRISMA] ❌ Health check failed:', healthCheck.error);
         throw new Error(`Database health check failed: ${healthCheck.error}`);
       }
+      console.log('[PRISMA] ✅ Health check passed');
       
     } catch (error) {
+      console.error('[PRISMA] ❌ Initialization failed:', error.message);
+      console.error('[PRISMA] Error stack:', error.stack);
       logger.error('Prisma initialization failed:', error);
       throw error;
     }
@@ -107,10 +144,18 @@ class ChatbotMicroservice {
    */
   async initializeRedis() {
     try {
+      console.log('[REDIS] Attempting to connect to Redis...');
+      console.log('[REDIS] REDIS_HOST:', process.env.REDIS_HOST || 'not set');
+      console.log('[REDIS] REDIS_PORT:', process.env.REDIS_PORT || 'not set');
+      console.log('[REDIS] REDIS_PASSWORD:', process.env.REDIS_PASSWORD ? '***set***' : 'not set');
+      
       await redisManager.connect();
+      console.log('[REDIS] ✅ Redis connection established');
     } catch (error) {
+      console.error('[REDIS] ❌ Redis initialization failed:', error.message);
+      console.error('[REDIS] Error details:', error);
       logger.warn('Redis initialization failed, continuing without Redis:', error);
-      // Don't throw error - Redis is optional
+      // Don't throw error - Redis is optional, but log the error for debugging
     }
   }
 
@@ -279,11 +324,57 @@ class ChatbotMicroservice {
    * Setup application routes
    */
   setupRoutes() {
-    // API Documentation
-    this.app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, swaggerUiOptions));
+    // API Documentation with dynamic server URL
+    this.app.use('/api/docs', swaggerUi.serve);
+    this.app.use('/api/docs', (req, res, next) => {
+      // Dynamically set server URL based on request
+      // Handle Render's proxy (X-Forwarded-Proto header)
+      const protocol = req.get('X-Forwarded-Proto') || req.protocol || 'https';
+      const host = req.get('host') || req.get('X-Forwarded-Host') || `chatbot-api-whu5.onrender.com`;
+      const baseUrl = `${protocol}://${host}`;
+      
+      console.log('[SWAGGER] Setting server URL to:', baseUrl);
+      
+      // Clone swagger spec and update server URL
+      const dynamicSwaggerSpec = {
+        ...swaggerSpec,
+        servers: [
+          {
+            url: baseUrl,
+            description: 'Current server'
+          },
+          {
+            url: `http://localhost:${config.server.port}`,
+            description: 'Local development'
+          }
+        ]
+      };
+      
+      swaggerUi.setup(dynamicSwaggerSpec, swaggerUiOptions)(req, res, next);
+    });
+    
     this.app.get('/api/docs.json', (req, res) => {
+      // Return dynamic swagger spec with correct server URL
+      const protocol = req.get('X-Forwarded-Proto') || req.protocol || 'https';
+      const host = req.get('host') || req.get('X-Forwarded-Host') || `chatbot-api-whu5.onrender.com`;
+      const baseUrl = `${protocol}://${host}`;
+      
+      const dynamicSwaggerSpec = {
+        ...swaggerSpec,
+        servers: [
+          {
+            url: baseUrl,
+            description: 'Current server'
+          },
+          {
+            url: `http://localhost:${config.server.port}`,
+            description: 'Local development'
+          }
+        ]
+      };
+      
       res.setHeader('Content-Type', 'application/json');
-      res.send(swaggerSpec);
+      res.send(dynamicSwaggerSpec);
     });
 
     // Health check endpoint
@@ -605,9 +696,20 @@ class ChatbotMicroservice {
         await this.initialize();
       }
 
-      const port = config.server.port;
+      // Ensure server is created (should be created in setupSocketIO during initialize)
+      if (!this.server) {
+        throw new Error('Server not initialized. setupSocketIO() must be called before start().');
+      }
+
+      const port = config.server.port || process.env.PORT || 3000;
+      console.log(`[SERVER] Starting server on port ${port}...`);
+      console.log(`[SERVER] Server object exists:`, !!this.server);
+      logger.info(`Starting server on port ${port}...`);
       
-      this.server.listen(port, () => {
+      // Listen on 0.0.0.0 to accept connections from all network interfaces (required for Render)
+      this.server.listen(port, '0.0.0.0', () => {
+        console.log(`[SERVER] ✅✅✅ Server is now listening on port ${port}!`);
+        console.log(`[SERVER] Server address:`, this.server.address());
         logger.info(`🚀 Chatbot Microservice started successfully`);
         logger.info(`📊 Environment: ${config.server.env}`);
         logger.info(`🌐 Server running on port ${port}`);
@@ -617,6 +719,15 @@ class ChatbotMicroservice {
         if (config.widget.cdnUrl) {
           logger.info(`🎨 Widget CDN: ${config.widget.cdnUrl}`);
         }
+      });
+      
+      // Handle server errors
+      this.server.on('error', (error) => {
+        logger.error('Server error:', error);
+        if (error.code === 'EADDRINUSE') {
+          logger.error(`Port ${port} is already in use`);
+        }
+        process.exit(1);
       });
 
       // Graceful shutdown handling
@@ -712,8 +823,19 @@ const microservice = new ChatbotMicroservice();
 
 // Start the microservice if this file is run directly
 if (require.main === module) {
+  // Use console.log for critical startup messages (works even if logger fails)
+  console.log('[STARTUP] Starting application...');
+  console.log('[STARTUP] NODE_ENV:', process.env.NODE_ENV || 'not set');
+  console.log('[STARTUP] PORT:', process.env.PORT || 'not set');
+  
   microservice.start().catch((error) => {
-    logger.error('Failed to start microservice:', error);
+    console.error('[STARTUP ERROR] Failed to start microservice:', error);
+    console.error('[STARTUP ERROR] Stack:', error.stack);
+    try {
+      logger.error('Failed to start microservice:', error);
+    } catch (logError) {
+      console.error('[STARTUP ERROR] Logger also failed:', logError);
+    }
     process.exit(1);
   });
 }
