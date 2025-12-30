@@ -331,12 +331,13 @@ Behavior Guidelines:
       let ragContext = '';
       
       if (linkedDocuments.length > 0) {
-        // Retrieve relevant context from knowledge base
+        // Retrieve relevant context from knowledge base (with messageId for tracking)
         try {
-          ragContext = await this.retrieveRelevantContext(chatbot.id, message);
+          ragContext = await this.retrieveRelevantContext(chatbot.id, message, 4, messageId);
           logger.info('📚 Retrieved RAG context for agent', {
             contextLength: ragContext.length,
-            linkedDocuments: linkedDocuments.length
+            linkedDocuments: linkedDocuments.length,
+            messageId
           });
         } catch (error) {
           logger.warn('Error retrieving RAG context for agent:', error);
@@ -454,6 +455,9 @@ CRITICAL INSTRUCTIONS:
                 },
                 orderBy: { createdAt: 'asc' },
               },
+              ragRetrievals: {
+                orderBy: { createdAt: 'asc' },
+              },
             },
           },
           chatbot: {
@@ -495,12 +499,26 @@ CRITICAL INSTRUCTIONS:
             error: tc.error,
             executedAt: tc.createdAt,
           })),
+          ragRetrievals: msg.ragRetrievals.map(rr => ({
+            id: rr.id,
+            query: rr.query,
+            retrievedChunks: rr.retrievedChunks,
+            totalDocumentsSearched: rr.totalDocumentsSearched,
+            totalChunksRetrieved: rr.totalChunksRetrieved,
+            averageSimilarity: rr.averageSimilarity,
+            contextLength: rr.contextLength,
+            status: rr.status,
+            duration: rr.duration,
+            error: rr.error,
+            retrievedAt: rr.createdAt,
+          })),
         })),
         stats: {
           messageCount: conversation.messages.length,
           createdAt: conversation.createdAt,
           lastMessageAt: conversation.updatedAt,
           totalToolCalls: conversation.messages.reduce((sum, msg) => sum + msg.toolCalls.length, 0),
+          totalRAGRetrievals: conversation.messages.reduce((sum, msg) => sum + msg.ragRetrievals.length, 0),
         },
       };
 
@@ -677,14 +695,52 @@ CRITICAL INSTRUCTIONS:
 
   /**
    * Retrieve relevant context from linked documents
+   * @param {string} chatbotId - The chatbot ID
+   * @param {string} query - The user query
+   * @param {number} limit - Maximum number of chunks to retrieve
+   * @param {string|null} messageId - Optional message ID for tracking
+   * @returns {Promise<string>} Formatted context string
    */
-  async retrieveRelevantContext(chatbotId, query, limit = 4) {
+  async retrieveRelevantContext(chatbotId, query, limit = 4, messageId = null) {
+    const startTime = Date.now();
+    let ragRetrieval = null;
+
     try {
+      // Create RAG retrieval record for tracking
+      if (messageId) {
+        ragRetrieval = await this.prisma.rAGRetrieval.create({
+          data: {
+            messageId,
+            chatbotId,
+            query,
+            status: 'PENDING',
+            retrievedChunks: [],
+            totalDocumentsSearched: 0,
+            totalChunksRetrieved: 0,
+            contextLength: 0,
+          },
+        });
+      }
+
       // Get linked documents
       const linkedDocuments = await this.getLinkedDocuments(chatbotId);
       
       if (linkedDocuments.length === 0) {
-        return 'No knowledge base available.';
+        const noContextMessage = 'No knowledge base available.';
+        
+        // Update retrieval record
+        if (ragRetrieval) {
+          await this.prisma.rAGRetrieval.update({
+            where: { id: ragRetrieval.id },
+            data: {
+              status: 'SUCCESS',
+              duration: Date.now() - startTime,
+              contextLength: noContextMessage.length,
+            },
+          });
+        }
+        
+        return noContextMessage;
       }
 
       // Get embeddings for the query
@@ -694,6 +750,7 @@ CRITICAL INSTRUCTIONS:
       // Search across all linked documents
       const searchResults = [];
       const searchThreshold = 0.7;
+      const retrievedChunks = [];
 
       for (const link of linkedDocuments) {
         try {
@@ -712,12 +769,24 @@ CRITICAL INSTRUCTIONS:
           // Process results
           for (const [doc, score] of results) {
             if (score >= searchThreshold) {
+              const chunkData = {
+                documentId: link.documentId,
+                documentTitle: link.document.title,
+                content: doc.pageContent,
+                similarityScore: score,
+                priority: link.priority,
+                chunkIndex: doc.metadata?.chunkIndex || null,
+                metadata: doc.metadata || {},
+              };
+              
               searchResults.push({
                 content: doc.pageContent,
                 score: score,
                 documentTitle: link.document.title,
                 priority: link.priority,
               });
+              
+              retrievedChunks.push(chunkData);
             }
           }
         } catch (docError) {
@@ -737,9 +806,26 @@ CRITICAL INSTRUCTIONS:
 
       // Limit results and format context
       const limitedResults = searchResults.slice(0, limit);
+      const limitedChunks = retrievedChunks.slice(0, limit);
       
       if (limitedResults.length === 0) {
-        return 'No relevant information found in knowledge base.';
+        const noResultsMessage = 'No relevant information found in knowledge base.';
+        
+        // Update retrieval record
+        if (ragRetrieval) {
+          await this.prisma.rAGRetrieval.update({
+            where: { id: ragRetrieval.id },
+            data: {
+              status: 'SUCCESS',
+              duration: Date.now() - startTime,
+              totalDocumentsSearched: linkedDocuments.length,
+              totalChunksRetrieved: 0,
+              contextLength: noResultsMessage.length,
+            },
+          });
+        }
+        
+        return noResultsMessage;
       }
 
       // Format context for the prompt
@@ -749,10 +835,51 @@ CRITICAL INSTRUCTIONS:
         )
         .join('\n\n');
 
+      // Calculate average similarity score
+      const averageSimilarity = limitedChunks.reduce((sum, chunk) => sum + chunk.similarityScore, 0) / limitedChunks.length;
+
+      // Update retrieval record with results
+      if (ragRetrieval) {
+        await this.prisma.rAGRetrieval.update({
+          where: { id: ragRetrieval.id },
+          data: {
+            status: 'SUCCESS',
+            duration: Date.now() - startTime,
+            retrievedChunks: limitedChunks,
+            totalDocumentsSearched: linkedDocuments.length,
+            totalChunksRetrieved: limitedChunks.length,
+            averageSimilarity: averageSimilarity,
+            contextLength: context.length,
+          },
+        });
+      }
+
+      logger.info('📚 RAG retrieval completed', {
+        messageId,
+        chatbotId,
+        totalDocumentsSearched: linkedDocuments.length,
+        totalChunksRetrieved: limitedChunks.length,
+        averageSimilarity,
+        duration: Date.now() - startTime,
+      });
+
       return context;
 
     } catch (error) {
       logger.error('Error retrieving relevant context:', error);
+      
+      // Update retrieval record with error
+      if (ragRetrieval) {
+        await this.prisma.rAGRetrieval.update({
+          where: { id: ragRetrieval.id },
+          data: {
+            status: 'FAILED',
+            duration: Date.now() - startTime,
+            error: error.message || 'Error accessing knowledge base.',
+          },
+        });
+      }
+      
       return 'Error accessing knowledge base.';
     }
   }

@@ -32,6 +32,7 @@ model Chatbot {
   dailyAnalytics  DailyAnalytics[]
   documents       ChatbotDocument[]
   chatbotTools    ChatbotTool[]
+  ragRetrievals   RAGRetrieval[]
 
   @@index([userId])
   @@index([isActive, isPublished])
@@ -74,6 +75,7 @@ model Message {
   // Relations
   conversation   Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   toolCalls      ToolCall[]
+  ragRetrievals  RAGRetrieval[]
 
   @@index([conversationId])
   @@index([createdAt])
@@ -271,6 +273,39 @@ model ToolCall {
   @@map("tool_calls")
 }
 
+// RAG Retrieval Tracking
+model RAGRetrieval {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  messageId String  @map("message_id")
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  chatbotId String  @map("chatbot_id")
+  chatbot   Chatbot @relation(fields: [chatbotId], references: [id], onDelete: Cascade)
+
+  // Retrieval Details
+  query           String  @db.Text        // User query that triggered retrieval
+  retrievedChunks Json    @default("[]")  // Array of retrieved chunks with metadata
+  // Structure: [{documentId, documentTitle, content, similarityScore, priority, chunkIndex}]
+  
+  // Summary
+  totalDocumentsSearched Int     @default(0) @map("total_documents_searched")
+  totalChunksRetrieved   Int     @default(0) @map("total_chunks_retrieved")
+  averageSimilarity      Float?  @map("average_similarity")
+  contextLength          Int     @default(0) @map("context_length") // Length of formatted context
+
+  // Execution Info
+  status   RAGRetrievalStatus @default(PENDING)
+  duration Int?               // Retrieval time in ms
+  error    String?            @db.Text // Error message if failed
+
+  @@index([messageId])
+  @@index([chatbotId, createdAt])
+  @@index([createdAt])
+  @@map("rag_retrievals")
+}
+
 // Enums
 enum ConversationStatus {
   ACTIVE
@@ -304,4 +339,11 @@ enum ToolCallStatus {
   SUCCESS
   FAILED
   TIMEOUT
+}
+
+// RAG Retrieval Status
+enum RAGRetrievalStatus {
+  PENDING
+  SUCCESS
+  FAILED
 }
