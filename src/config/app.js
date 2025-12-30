@@ -42,7 +42,7 @@ const config = {
 
   // Security Configuration
   security: {
-    apiSecretKey: process.env.API_SECRET_KEY || 'default-secret-key',
+    apiSecretKey: process.env.API_SECRET_KEY,
     rateLimitWindowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS, 10) || 900000, // 15 minutes
     rateLimitMaxRequests: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS, 10) || 100,
     allowedOrigins: process.env.ALLOWED_ORIGINS ? 

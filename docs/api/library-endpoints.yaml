@@ -40,6 +40,11 @@ paths:
                   type: string
                   description: JSON array of tags for organization
                   example: '["manual", "v2.0", "product"]'
+                isPublic:
+                  type: boolean
+                  default: false
+                  description: Make document publicly accessible to other users
+                  example: true
       responses:
         201:
           description: Documents uploaded successfully
@@ -74,6 +79,10 @@ paths:
                                   type: string
                                   enum: [UPLOADED, PROCESSING, COMPLETED, FAILED]
                                   example: "UPLOADED"
+                                isPublic:
+                                  type: boolean
+                                  example: false
+                                  description: Whether document is publicly accessible
                                 tags:
                                   type: array
                                   items:
@@ -147,6 +156,13 @@ paths:
           description: Filter by tags
           example: ["manual", "v2.0"]
         - in: query
+          name: includePublic
+          schema:
+            type: boolean
+            default: true
+          description: Include public documents from other users in results
+          example: true
+        - in: query
           name: sortBy
           schema:
             type: string
@@ -189,7 +205,7 @@ paths:
   /api/v1/library/documents/{documentId}:
     get:
       summary: Get document details
-      description: Retrieve detailed information about a specific document
+      description: Retrieve detailed information about a specific document. Users can view their own documents or public documents from other users.
       tags: [Document Library]
       security:
         - ApiKeyAuth: []
@@ -223,7 +239,18 @@ paths:
                                   downloadUrl:
                                     type: string
                                     format: uri
-                                    description: Signed URL for downloading (1 hour expiry)
+                                    nullable: true
+                                    description: Signed URL for downloading (1 hour expiry). Only available to document owner.
+                                  isPublic:
+                                    type: boolean
+                                    description: Whether document is publicly accessible
+                                  isOwner:
+                                    type: boolean
+                                    description: Whether current user owns this document
+                                  ownerId:
+                                    type: string
+                                    nullable: true
+                                    description: Owner user ID (shown for public documents)
                                   processingMetadata:
                                     type: object
                                     description: Processing details and statistics
@@ -239,7 +266,7 @@ paths:
 
     put:
       summary: Update document details
-      description: Update document metadata (title, description, tags)
+      description: Update document metadata (title, description, tags, isPublic). Only document owners can update.
       tags: [Document Library]
       security:
         - ApiKeyAuth: []
@@ -274,6 +301,10 @@ paths:
                     type: string
                   description: Document tags
                   example: ["manual", "v2.1", "updated"]
+                isPublic:
+                  type: boolean
+                  description: Make document publicly accessible (only owners can update)
+                  example: true
       responses:
         200:
           description: Document updated successfully
@@ -300,7 +331,7 @@ paths:
 
     delete:
       summary: Delete document from library
-      description: Delete document from library (only if not linked to any chatbots)
+      description: Delete document from library. Only document owners can delete. Linked documents will be automatically unlinked.
       tags: [Document Library]
       security:
         - ApiKeyAuth: []
@@ -385,6 +416,119 @@ paths:
         500:
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/library/documents/public:
+    get:
+      summary: Browse public documents
+      description: Browse all publicly accessible documents from all users
+      tags: [Document Library]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: Page number for pagination
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Number of items per page
+        - in: query
+          name: search
+          schema:
+            type: string
+            maxLength: 255
+          description: Search in title, filename, or description
+          example: "manual"
+        - in: query
+          name: tags
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: false
+          description: Filter by tags
+          example: ["manual", "guide"]
+        - in: query
+          name: sortBy
+          schema:
+            type: string
+            enum: [createdAt, title, fileSize]
+            default: createdAt
+          description: Field to sort by
+        - in: query
+          name: sortOrder
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+          description: Sort order
+      responses:
+        200:
+          description: Public documents retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          documents:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: string
+                                title:
+                                  type: string
+                                description:
+                                  type: string
+                                  nullable: true
+                                originalName:
+                                  type: string
+                                fileSize:
+                                  type: integer
+                                mimeType:
+                                  type: string
+                                tags:
+                                  type: array
+                                  items:
+                                    type: string
+                                vectorCount:
+                                  type: integer
+                                embeddingModel:
+                                  type: string
+                                isOwner:
+                                  type: boolean
+                                  description: Whether current user owns this document
+                                ownerId:
+                                  type: string
+                                  description: Owner user ID
+                                linkedChatbotsCount:
+                                  type: integer
+                                  description: Number of chatbots this document is linked to
+                                createdAt:
+                                  type: string
+                                  format: date-time
+                          pagination:
+                            $ref: '#/components/schemas/Pagination'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
 components:
   schemas:
     LibraryDocument:
@@ -421,6 +565,19 @@ components:
           items:
             type: string
           example: ["manual", "v2.0"]
+        isPublic:
+          type: boolean
+          example: false
+          description: Whether document is publicly accessible
+        isOwner:
+          type: boolean
+          example: true
+          description: Whether current user owns this document
+        ownerId:
+          type: string
+          nullable: true
+          example: "user_123..."
+          description: Owner user ID (shown for public documents)
         vectorCount:
           type: integer
           nullable: true

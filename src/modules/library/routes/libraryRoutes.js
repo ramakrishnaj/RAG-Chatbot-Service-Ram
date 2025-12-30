@@ -82,6 +82,14 @@ router.get('/documents',
 );
 
 /**
+ * Browse public documents from all users
+ * GET /api/v1/library/documents/public
+ */
+router.get('/documents/public',
+  libraryController.browsePublicDocuments
+);
+
+/**
  * Get specific document details
  * GET /api/v1/library/documents/:documentId
  */

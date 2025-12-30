@@ -21,7 +21,10 @@ class LibraryController {
     try {
       const userId = req.headers['x-user-id'];
       const files = req.files;
-      const { title, description, tags } = req.body;
+      const { title, description, tags, isPublic = false } = req.body;
+      
+      // Validate isPublic is boolean
+      const isPublicBool = isPublic === true || isPublic === 'true' || isPublic === '1';
 
       if (!files || files.length === 0) {
         return res.status(HTTP_STATUS.BAD_REQUEST).json(
@@ -61,6 +64,7 @@ class LibraryController {
             data: {
               id: uuidv4(),
               userId,
+              isPublic: isPublicBool,
               title: title || file.originalname.replace(/\.[^/.]+$/, ""), // Remove extension for title
               description: description || null,
               filename: uploadResult.key.split('/').pop(), // Required field from schema
@@ -99,6 +103,7 @@ class LibraryController {
             originalName: document.originalName,
             fileSize: document.fileSize,
             status: document.status,
+            isPublic: document.isPublic,
             storageUrl: document.storageUrl,
             tags: document.tags,
             uploadedAt: document.createdAt,
@@ -150,6 +155,7 @@ class LibraryController {
         search, 
         status, 
         tags,
+        includePublic = true, // Include public documents from other users
         sortBy = 'createdAt',
         sortOrder = 'desc'
       } = req.query;
@@ -158,7 +164,24 @@ class LibraryController {
       const take = parseInt(limit);
 
       // Build where clause
-      const where = { userId };
+      // Users can see: their own documents OR public documents from others
+      let where;
+      if (includePublic === 'false' || includePublic === false) {
+        // Only user's own documents
+        where = { userId };
+      } else {
+        // User's documents + public documents from others
+        where = {
+          OR: [
+            { userId }, // User's own documents (public or private)
+            { 
+              isPublic: true, 
+              status: 'COMPLETED', // Only show completed public documents
+              userId: { not: userId } // Exclude user's own (already in first condition)
+            }
+          ]
+        };
+      }
 
       if (search) {
         where.OR = [
@@ -210,6 +233,9 @@ class LibraryController {
         mimeType: doc.mimeType,
         status: doc.status,
         tags: doc.tags,
+        isPublic: doc.isPublic,
+        isOwner: doc.userId === userId,
+        ownerId: doc.isPublic ? doc.userId : undefined, // Show owner for public docs
         vectorCount: doc.vectorCount,
         embeddingModel: doc.embeddingModel,
         linkedChatbots: doc.chatbotDocuments.map(cd => ({
@@ -255,7 +281,10 @@ class LibraryController {
       const document = await prismaManager.prisma.document.findFirst({
         where: {
           id: documentId,
-          userId,
+          OR: [
+            { userId }, // User owns it
+            { isPublic: true, status: 'COMPLETED' } // Or it's public
+          ]
         },
         include: {
           chatbotDocuments: {
@@ -274,12 +303,17 @@ class LibraryController {
         );
       }
 
-      // Generate signed URL for download
+      const isOwner = document.userId === userId;
+      const canDownload = isOwner; // Only owners can download
+
+      // Generate signed URL for download only for owners
       let downloadUrl = null;
-      try {
-        downloadUrl = await supabaseManager.getSignedUrl(document.storageKey, 3600);
-      } catch (error) {
-        logger.warn(`Could not generate signed URL for document ${documentId}:`, error.message);
+      if (canDownload) {
+        try {
+          downloadUrl = await supabaseManager.getSignedUrl(document.storageKey, 3600);
+        } catch (error) {
+          logger.warn(`Could not generate signed URL for document ${documentId}:`, error.message);
+        }
       }
 
       const formattedDocument = {
@@ -292,11 +326,14 @@ class LibraryController {
         mimeType: document.mimeType,
         status: document.status,
         tags: document.tags,
+        isPublic: document.isPublic,
+        isOwner: isOwner,
+        ownerId: document.isPublic ? document.userId : undefined, // Show owner for public docs
         vectorCount: document.vectorCount,
         embeddingModel: document.embeddingModel,
         processingMetadata: document.processingMetadata,
         documentMetadata: document.documentMetadata,
-        downloadUrl,
+        downloadUrl: canDownload ? downloadUrl : null, // Only for owners
         linkedChatbots: document.chatbotDocuments.map(cd => ({
           chatbotId: cd.chatbot.id,
           chatbotTitle: cd.chatbot.title,
@@ -330,31 +367,46 @@ class LibraryController {
     try {
       const userId = req.headers['x-user-id'];
       const { documentId } = req.params;
-      const { title, description, tags } = req.body;
+      const { title, description, tags, isPublic } = req.body;
 
-      // Verify document exists and belongs to user
+      // Only owners can update documents
       const existingDocument = await prismaManager.prisma.document.findFirst({
         where: {
           id: documentId,
-          userId,
+          userId, // Must be owner to update
         },
       });
 
       if (!existingDocument) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
-          createErrorResponse('Document not found', 'DOCUMENT_NOT_FOUND')
+          createErrorResponse('Document not found or you do not have permission to update it', 'DOCUMENT_NOT_FOUND')
         );
+      }
+
+      // Build update data
+      const updateData = {};
+      if (title !== undefined) updateData.title = title;
+      if (description !== undefined) updateData.description = description;
+      if (tags !== undefined) {
+        try {
+          updateData.tags = typeof tags === 'string' ? JSON.parse(tags) : tags;
+        } catch (e) {
+          return res.status(HTTP_STATUS.BAD_REQUEST).json(
+            createErrorResponse('Invalid tags format', 'INVALID_TAGS')
+          );
+        }
+      }
+      
+      // Allow updating isPublic status
+      if (isPublic !== undefined) {
+        const isPublicBool = isPublic === true || isPublic === 'true' || isPublic === '1';
+        updateData.isPublic = isPublicBool;
       }
 
       // Update document
       const updatedDocument = await prismaManager.prisma.document.update({
         where: { id: documentId },
-        data: {
-          title: title || existingDocument.title,
-          description: description !== undefined ? description : existingDocument.description,
-          tags: tags !== undefined ? tags : existingDocument.tags,
-          updatedAt: new Date(),
-        },
+        data: updateData,
       });
 
       return res.status(HTTP_STATUS.OK).json(
@@ -378,11 +430,11 @@ class LibraryController {
       const userId = req.headers['x-user-id'];
       const { documentId } = req.params;
 
-      // Get document details
+      // Only owners can delete documents
       const document = await prismaManager.prisma.document.findFirst({
         where: {
           id: documentId,
-          userId,
+          userId, // Must be owner to delete
         },
         include: {
           chatbotDocuments: true,
@@ -391,19 +443,15 @@ class LibraryController {
 
       if (!document) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
-          createErrorResponse('Document not found', 'DOCUMENT_NOT_FOUND')
+          createErrorResponse('Document not found or you do not have permission to delete it', 'DOCUMENT_NOT_FOUND')
         );
       }
 
-      // Check if document is linked to any chatbots
+      // Check if document is linked to any chatbots (warn but allow deletion)
       if (document.chatbotDocuments.length > 0) {
-        const linkedChatbots = document.chatbotDocuments.length;
-        return res.status(HTTP_STATUS.BAD_REQUEST).json(
-          createErrorResponse(
-            `Cannot delete document. It is currently linked to ${linkedChatbots} chatbot(s). Please unlink it first.`,
-            'DOCUMENT_IN_USE'
-          )
-        );
+        const linkCount = document.chatbotDocuments.length;
+        logger.warn(`Deleting document ${documentId} that is linked to ${linkCount} chatbot(s). Cascade delete will handle ChatbotDocument records.`);
+        // Note: Cascade delete will handle ChatbotDocument records automatically
       }
 
       // Delete from Supabase Storage
@@ -505,6 +553,103 @@ class LibraryController {
       logger.error('Error in reprocessDocument:', error);
       return res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json(
         createErrorResponse(MESSAGES.INTERNAL_SERVER_ERROR, 'REPROCESS_ERROR')
+      );
+    }
+  }
+
+  /**
+   * Browse public documents from all users
+   * GET /api/v1/library/documents/public
+   */
+  async browsePublicDocuments(req, res) {
+    try {
+      const userId = req.headers['x-user-id'];
+      const { 
+        page = 1, 
+        limit = 20, 
+        search, 
+        tags,
+        sortBy = 'createdAt',
+        sortOrder = 'desc'
+      } = req.query;
+
+      const skip = (parseInt(page) - 1) * parseInt(limit);
+      const take = parseInt(limit);
+
+      // Build where clause - only public, completed documents
+      const where = {
+        isPublic: true,
+        status: 'COMPLETED',
+      };
+
+      if (search) {
+        where.OR = [
+          { title: { contains: search, mode: 'insensitive' } },
+          { originalName: { contains: search, mode: 'insensitive' } },
+          { description: { contains: search, mode: 'insensitive' } },
+        ];
+      }
+
+      if (tags) {
+        const tagArray = Array.isArray(tags) ? tags : [tags];
+        where.tags = {
+          hasSome: tagArray,
+        };
+      }
+
+      // Get public documents with pagination
+      const [documents, totalCount] = await Promise.all([
+        prismaManager.prisma.document.findMany({
+          where,
+          skip,
+          take,
+          orderBy: { [sortBy]: sortOrder },
+          include: {
+            chatbotDocuments: {
+              select: {
+                chatbot: {
+                  select: { id: true, title: true }
+                }
+              }
+            }
+          }
+        }),
+        prismaManager.prisma.document.count({ where }),
+      ]);
+
+      // Format response
+      const formattedDocuments = documents.map(doc => ({
+        id: doc.id,
+        title: doc.title,
+        description: doc.description,
+        originalName: doc.originalName,
+        fileSize: doc.fileSize,
+        mimeType: doc.mimeType,
+        tags: doc.tags,
+        vectorCount: doc.vectorCount,
+        embeddingModel: doc.embeddingModel,
+        isOwner: doc.userId === userId, // Indicate if current user owns it
+        ownerId: doc.userId, // Show owner ID
+        linkedChatbotsCount: doc.chatbotDocuments.length,
+        createdAt: doc.createdAt,
+      }));
+
+      return res.status(HTTP_STATUS.OK).json(
+        createApiResponse({
+          documents: formattedDocuments,
+          pagination: {
+            page: parseInt(page),
+            limit: parseInt(limit),
+            total: totalCount,
+            pages: Math.ceil(totalCount / parseInt(limit)),
+          },
+        }, 'Public documents retrieved successfully')
+      );
+
+    } catch (error) {
+      logger.error('Error in browsePublicDocuments:', error);
+      return res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json(
+        createErrorResponse(MESSAGES.INTERNAL_SERVER_ERROR, 'BROWSE_PUBLIC_DOCUMENTS_ERROR')
       );
     }
   }

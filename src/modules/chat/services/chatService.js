@@ -440,6 +440,21 @@ CRITICAL INSTRUCTIONS:
           messages: {
             orderBy: { createdAt: 'asc' },
             take: limit,
+            include: {
+              toolCalls: {
+                include: {
+                  tool: {
+                    select: {
+                      id: true,
+                      name: true,
+                      displayName: true,
+                      description: true,
+                    },
+                  },
+                },
+                orderBy: { createdAt: 'asc' },
+              },
+            },
           },
           chatbot: {
             select: {
@@ -464,11 +479,28 @@ CRITICAL INSTRUCTIONS:
           content: msg.content,
           timestamp: msg.createdAt,
           metadata: msg.metadata,
+          toolCalls: msg.toolCalls.map(tc => ({
+            id: tc.id,
+            tool: {
+              id: tc.tool.id,
+              name: tc.tool.name,
+              displayName: tc.tool.displayName,
+              description: tc.tool.description,
+            },
+            functionName: tc.functionName,
+            parameters: tc.parameters,
+            result: tc.result,
+            status: tc.status,
+            duration: tc.duration,
+            error: tc.error,
+            executedAt: tc.createdAt,
+          })),
         })),
         stats: {
           messageCount: conversation.messages.length,
           createdAt: conversation.createdAt,
           lastMessageAt: conversation.updatedAt,
+          totalToolCalls: conversation.messages.reduce((sum, msg) => sum + msg.toolCalls.length, 0),
         },
       };
 

@@ -6,6 +6,7 @@
 const { HTTP_STATUS } = require('../../utils/constants');
 const { createErrorResponse } = require('../../utils/helpers');
 const logger = require('../../utils/logger');
+const config = require('../../config/app');
 
 /**
  * Validate API key and user ID from PHP system
@@ -41,8 +42,7 @@ const validateApiKey = (req, res, next) => {
       );
     }
 
-    // For now, we'll do basic validation
-    // In production, you might want to validate against your PHP system's API keys
+    // Validate API key against configured API_SECRET_KEY
     if (!isValidApiKey(apiKey)) {
       logger.logSecurity('INVALID_API_KEY', {
         apiKey: apiKey.substring(0, 8) + '...', // Log partial key for security
@@ -79,8 +79,8 @@ const validateApiKey = (req, res, next) => {
 };
 
 /**
- * Basic API key validation
- * In production, this should validate against your PHP system
+ * Validate API key against configured secret key
+ * Uses constant-time comparison to prevent timing attacks
  */
 const isValidApiKey = (apiKey) => {
   // Basic validation - check format and length
@@ -88,14 +88,35 @@ const isValidApiKey = (apiKey) => {
     return false;
   }
 
-  // Check if it's a reasonable length (adjust based on your PHP system)
-  if (apiKey.length < 16 || apiKey.length > 128) {
+  // Get the configured API secret key
+  const configuredKey = config.security.apiSecretKey;
+  
+  if (!configuredKey) {
+    logger.error('API_SECRET_KEY is not configured in environment variables');
     return false;
   }
 
-  // For development, accept any properly formatted key
-  // In production, you would validate against your PHP database or API
-  return true;
+  // Use constant-time comparison to prevent timing attacks
+  return constantTimeCompare(apiKey, configuredKey);
+};
+
+/**
+ * Constant-time string comparison to prevent timing attacks
+ * @param {string} a - First string
+ * @param {string} b - Second string
+ * @returns {boolean} - True if strings match
+ */
+const constantTimeCompare = (a, b) => {
+  if (a.length !== b.length) {
+    return false;
+  }
+
+  let result = 0;
+  for (let i = 0; i < a.length; i++) {
+    result |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+
+  return result === 0;
 };
 
 /**

@@ -6,6 +6,7 @@ paths:
       tags: [Chat]
       security:
         - ApiKeyAuth: []
+        - UserIdAuth: []
       requestBody:
         required: true
         content:
@@ -89,6 +90,7 @@ paths:
       tags: [Chat]
       security:
         - ApiKeyAuth: []
+        - UserIdAuth: []
       requestBody:
         required: true
         content:
@@ -164,6 +166,7 @@ paths:
       tags: [Chat]
       security:
         - ApiKeyAuth: []
+        - UserIdAuth: []
       parameters:
         - name: conversationId
           in: path
@@ -262,6 +265,7 @@ paths:
       tags: [Chat]
       security:
         - ApiKeyAuth: []
+        - UserIdAuth: []
       parameters:
         - name: conversationId
           in: path

@@ -36,7 +36,11 @@ const createToolSchema = Joi.object({
     .valid('EXTERNAL')
     .required(),
   schema: toolSchemaValidation.required(),
-  config: Joi.object().default({}),
+  config: Joi.object({
+    bodyFormat: Joi.string().valid('json', 'form', 'multipart', 'raw', 'xml').default('json'),
+    contentType: Joi.string().optional(),
+    rawBodyKey: Joi.string().optional(),
+  }).default({}),
   endpoint: Joi.string()
     .uri()
     .required(),
@@ -64,7 +68,11 @@ const updateToolSchema = Joi.object({
     .max(1000)
     .optional(),
   schema: toolSchemaValidation.optional(),
-  config: Joi.object().optional(),
+  config: Joi.object({
+    bodyFormat: Joi.string().valid('json', 'form', 'multipart', 'raw', 'xml').optional(),
+    contentType: Joi.string().optional(),
+    rawBodyKey: Joi.string().optional(),
+  }).optional(),
   endpoint: Joi.string()
     .uri()
     .optional(),

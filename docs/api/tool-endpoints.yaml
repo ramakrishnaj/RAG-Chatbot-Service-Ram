@@ -83,150 +83,180 @@ paths:
             schema:
               $ref: '#/components/schemas/ToolCreateRequest'
             examples:
-    external_api_tool:
-      summary: External API integration tool
-      value:
-        name: "get_weather"
-        displayName: "Get Weather Information"
-        description: "Fetches current weather information for any city"
-        category: "EXTERNAL"
-        endpoint: "https://api.openweathermap.org/data/2.5/weather"
-        method: "GET"
-        schema:
-          type: "object"
-          properties:
-            q:
-              type: "string"
-              description: "City name (e.g., 'London,UK')"
-              x-parameter-location: "query"
-            units:
-              type: "string"
-              enum: ["metric", "imperial"]
-              default: "metric"
-              description: "Temperature units"
-              x-parameter-location: "query"
-          required: ["q"]
-        headers:
-          Authorization: "Bearer YOUR_OPENWEATHER_API_KEY"
-        timeout: 10
-    
-    post_api_tool:
-      summary: POST API with body parameters
-      value:
-        name: "create_user"
-        displayName: "Create User Account"
-        description: "Creates a new user account in the system"
-        category: "EXTERNAL"
-        endpoint: "https://api.example.com/users"
-        method: "POST"
-        schema:
-          type: "object"
-          properties:
-            name:
-              type: "string"
-              description: "User's full name"
-              x-parameter-location: "body"
-            email:
-              type: "string"
-              description: "User's email address"
-              x-parameter-location: "body"
-            department:
-              type: "string"
-              description: "User's department"
-              x-parameter-location: "body"
-          required: ["name", "email"]
-        headers:
-          Authorization: "Bearer YOUR_API_KEY"
-          Content-Type: "application/json"
-        timeout: 15
-
-    path_params_tool:
-      summary: API with path parameters
-      value:
-        name: "get_user_profile"
-        displayName: "Get User Profile"
-        description: "Retrieves user profile information by user ID"
-        category: "EXTERNAL"
-        endpoint: "https://api.example.com/users/{userId}/profile"
-        method: "GET"
-        schema:
-          type: "object"
-          properties:
-            userId:
-              type: "string"
-              description: "Unique user identifier"
-              x-parameter-location: "path"
-            include_permissions:
-              type: "boolean"
-              description: "Include user permissions in response"
-              x-parameter-location: "query"
-              default: false
-          required: ["userId"]
-        headers:
-          Authorization: "Bearer YOUR_API_KEY"
-        timeout: 10
-
-    mixed_params_tool:
-      summary: API with mixed parameter types
-      value:
-        name: "update_user_settings"
-        displayName: "Update User Settings"
-        description: "Updates user settings with mixed parameter types"
-        category: "EXTERNAL"
-        endpoint: "https://api.example.com/users/{userId}/settings"
-        method: "PUT"
-        schema:
-          type: "object"
-          properties:
-            userId:
-              type: "string"
-              description: "User ID in URL path"
-              x-parameter-location: "path"
-            theme:
-              type: "string"
-              description: "UI theme preference"
-              x-parameter-location: "body"
-            notifications:
-              type: "boolean"
-              description: "Enable notifications"
-              x-parameter-location: "body"
-            version:
-              type: "string"
-              description: "API version"
-              x-parameter-location: "query"
-              default: "v1"
-            x-client-id:
-              type: "string"
-              description: "Client identifier"
-              x-parameter-location: "header"
-          required: ["userId", "theme"]
-        headers:
-          Authorization: "Bearer YOUR_API_KEY"
-        timeout: 20
-
-    external_webhook_tool:
-      summary: External webhook tool
-      value:
-        name: "notify_slack"
-        displayName: "Send Slack Notification"
-        description: "Send notification to Slack channel via webhook"
-        category: "EXTERNAL"
-        endpoint: "https://hooks.slack.com/services/YOUR/WEBHOOK/URL"
-        method: "POST"
-        schema:
-          type: "object"
-          properties:
-            message:
-              type: "string"
-              description: "Message to send"
-            channel:
-              type: "string"
-              description: "Slack channel name"
-              default: "#general"
-          required: ["message"]
-        headers:
-          Content-Type: "application/json"
-        timeout: 10
+              external_api_tool:
+                summary: External API integration tool
+                value:
+                  name: "get_weather"
+                  displayName: "Get Weather Information"
+                  description: "Fetches current weather information for any city"
+                  category: "EXTERNAL"
+                  endpoint: "https://api.openweathermap.org/data/2.5/weather"
+                  method: "GET"
+                  schema:
+                    type: "object"
+                    properties:
+                      q:
+                        type: "string"
+                        description: "City name (e.g., 'London,UK')"
+                        x-parameter-location: "query"
+                      units:
+                        type: "string"
+                        enum: ["metric", "imperial"]
+                        default: "metric"
+                        description: "Temperature units"
+                        x-parameter-location: "query"
+                    required: ["q"]
+                  headers:
+                    Authorization: "Bearer YOUR_OPENWEATHER_API_KEY"
+                  timeout: 10
+                  isPublic: false
+              post_api_tool:
+                summary: POST API with body parameters
+                value:
+                  name: "create_user"
+                  displayName: "Create User Account"
+                  description: "Creates a new user account in the system"
+                  category: "EXTERNAL"
+                  endpoint: "https://api.example.com/users"
+                  method: "POST"
+                  schema:
+                    type: "object"
+                    properties:
+                      name:
+                        type: "string"
+                        description: "User's full name"
+                        x-parameter-location: "body"
+                      email:
+                        type: "string"
+                        description: "User's email address"
+                        x-parameter-location: "body"
+                      department:
+                        type: "string"
+                        description: "User's department"
+                        x-parameter-location: "body"
+                    required: ["name", "email"]
+                  headers:
+                    Authorization: "Bearer YOUR_API_KEY"
+                    Content-Type: "application/json"
+                  timeout: 15
+                  isPublic: true
+              path_params_tool:
+                summary: API with path parameters
+                value:
+                  name: "get_user_profile"
+                  displayName: "Get User Profile"
+                  description: "Retrieves user profile information by user ID"
+                  category: "EXTERNAL"
+                  endpoint: "https://api.example.com/users/{userId}/profile"
+                  method: "GET"
+                  schema:
+                    type: "object"
+                    properties:
+                      userId:
+                        type: "string"
+                        description: "Unique user identifier"
+                        x-parameter-location: "path"
+                      include_permissions:
+                        type: "boolean"
+                        description: "Include user permissions in response"
+                        x-parameter-location: "query"
+                        default: false
+                    required: ["userId"]
+                  headers:
+                    Authorization: "Bearer YOUR_API_KEY"
+                  timeout: 10
+                  isPublic: false
+              mixed_params_tool:
+                summary: API with mixed parameter types
+                value:
+                  name: "update_user_settings"
+                  displayName: "Update User Settings"
+                  description: "Updates user settings with mixed parameter types"
+                  category: "EXTERNAL"
+                  endpoint: "https://api.example.com/users/{userId}/settings"
+                  method: "PUT"
+                  schema:
+                    type: "object"
+                    properties:
+                      userId:
+                        type: "string"
+                        description: "User ID in URL path"
+                        x-parameter-location: "path"
+                      theme:
+                        type: "string"
+                        description: "UI theme preference"
+                        x-parameter-location: "body"
+                      notifications:
+                        type: "boolean"
+                        description: "Enable notifications"
+                        x-parameter-location: "body"
+                      version:
+                        type: "string"
+                        description: "API version"
+                        x-parameter-location: "query"
+                        default: "v1"
+                      x-client-id:
+                        type: "string"
+                        description: "Client identifier"
+                        x-parameter-location: "header"
+                    required: ["userId", "theme"]
+                  headers:
+                    Authorization: "Bearer YOUR_API_KEY"
+                  timeout: 20
+                  isPublic: false
+              external_webhook_tool:
+                summary: External webhook tool
+                value:
+                  name: "notify_slack"
+                  displayName: "Send Slack Notification"
+                  description: "Send notification to Slack channel via webhook"
+                  category: "EXTERNAL"
+                  endpoint: "https://hooks.slack.com/services/YOUR/WEBHOOK/URL"
+                  method: "POST"
+                  schema:
+                    type: "object"
+                    properties:
+                      message:
+                        type: "string"
+                        description: "Message to send"
+                      channel:
+                        type: "string"
+                        description: "Slack channel name"
+                        default: "#general"
+                    required: ["message"]
+                  headers:
+                    Content-Type: "application/json"
+                  timeout: 10
+                  isPublic: true
+                  config:
+                    bodyFormat: "json"
+              form_data_tool:
+                summary: Form data API tool
+                value:
+                  name: "submit_form"
+                  displayName: "Submit Form Data"
+                  description: "Submit form data using application/x-www-form-urlencoded"
+                  category: "EXTERNAL"
+                  endpoint: "https://api.example.com/submit"
+                  method: "POST"
+                  schema:
+                    type: "object"
+                    properties:
+                      name:
+                        type: "string"
+                        description: "User name"
+                        x-parameter-location: "body"
+                      email:
+                        type: "string"
+                        description: "User email"
+                        x-parameter-location: "body"
+                    required: ["name", "email"]
+                  headers:
+                    Authorization: "Bearer YOUR_API_KEY"
+                  timeout: 10
+                  config:
+                    bodyFormat: "form"
+                    contentType: "application/x-www-form-urlencoded"
       responses:
         201:
           description: Tool created successfully
@@ -340,6 +370,7 @@ paths:
                     timeout: 20
                     retries: 3
                     cache_duration: 300
+                  isPublic: true
               update_schema:
                 summary: Update tool schema
                 value:
@@ -358,6 +389,12 @@ paths:
                         description: "Include recent activities"
                         default: false
                     required: ["company_id"]
+                  isPublic: false
+              update_public_status:
+                summary: Update tool public status
+                value:
+                  isPublic: true
+                  isActive: true
       responses:
         200:
           description: Tool updated successfully
@@ -653,7 +690,7 @@ components:
 
     ToolCreateRequest:
       type: object
-      required: [name, displayName, description, category, schema]
+      required: [name, displayName, description, category, schema, endpoint, method]
       properties:
         name:
           type: string
@@ -693,19 +730,35 @@ components:
           type: object
           default: {}
           description: "Tool-specific configuration"
+          properties:
+            bodyFormat:
+              type: string
+              enum: [json, form, multipart, raw, xml]
+              default: json
+              description: "Body serialization format. 'json' for JSON (default), 'form' for application/x-www-form-urlencoded, 'multipart' for multipart/form-data, 'raw' for raw text, 'xml' for XML"
+              example: "json"
+            contentType:
+              type: string
+              description: "Explicit Content-Type header. If not provided, will be auto-set based on bodyFormat"
+              example: "application/json"
+            rawBodyKey:
+              type: string
+              description: "Parameter key containing raw body content (for 'raw' format). Defaults to 'data'"
+              example: "data"
           example:
             timeout: 15
             retries: 2
+            bodyFormat: "json"
         endpoint:
           type: string
           format: uri
-          description: "API endpoint (required for EXTERNAL tools)"
+          description: "API endpoint URL"
           example: "https://api.example.com/companies"
         method:
           type: string
           enum: [GET, POST, PUT, PATCH, DELETE]
           default: "POST"
-          description: "HTTP method (for EXTERNAL tools)"
+          description: "HTTP method"
         headers:
           type: object
           default: {}
@@ -743,6 +796,17 @@ components:
         config:
           type: object
           description: "Tool-specific configuration"
+          properties:
+            bodyFormat:
+              type: string
+              enum: [json, form, multipart, raw, xml]
+              description: "Body serialization format"
+            contentType:
+              type: string
+              description: "Explicit Content-Type header"
+            rawBodyKey:
+              type: string
+              description: "Parameter key containing raw body (for 'raw' format)"
         endpoint:
           type: string
           format: uri

@@ -107,6 +107,9 @@ model Document {
 
   // Owner
   userId      String   @map("user_id")
+  
+  // Public sharing
+  isPublic    Boolean  @default(false) @map("is_public")
 
   // File Information
   filename    String   @db.VarChar(255)
@@ -146,6 +149,7 @@ model Document {
 
   @@index([userId])
   @@index([status])
+  @@index([isPublic, status])
   @@index([createdAt])
   @@map("documents")
 }

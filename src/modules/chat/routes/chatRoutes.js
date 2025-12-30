@@ -6,8 +6,12 @@
 const express = require('express');
 const chatController = require('../controllers/chatController');
 const chatValidator = require('../../../gateway/validators/chatValidator');
+const { validateApiKey } = require('../../../gateway/middleware/apiKeyValidator');
 
 const router = express.Router();
+
+// Apply API key validation to all chat routes
+router.use(validateApiKey);
 
 /**
  * @swagger

@@ -40,12 +40,16 @@ class KnowledgeBaseController {
         );
       }
 
-      // Verify all documents exist and belong to user
+      // Verify all documents exist and are accessible
+      // Documents must be: owned by user OR public and completed
       const documents = await prismaManager.prisma.document.findMany({
         where: {
           id: { in: documentIds },
-          userId,
           status: 'COMPLETED', // Only allow linking processed documents
+          OR: [
+            { userId }, // User owns it
+            { isPublic: true } // Or it's public
+          ]
         },
       });
 
@@ -54,7 +58,7 @@ class KnowledgeBaseController {
         const missingIds = documentIds.filter(id => !foundIds.includes(id));
         return res.status(HTTP_STATUS.BAD_REQUEST).json(
           createErrorResponse(
-            `Some documents not found or not processed: ${missingIds.join(', ')}`,
+            `Some documents not found, not processed, or not accessible: ${missingIds.join(', ')}`,
             'DOCUMENTS_NOT_FOUND'
           )
         );
@@ -96,6 +100,8 @@ class KnowledgeBaseController {
                   originalName: true,
                   fileSize: true,
                   vectorCount: true,
+                  isPublic: true,
+                  userId: true,
                 }
               }
             }
@@ -110,7 +116,10 @@ class KnowledgeBaseController {
           linkedDocuments: newLinks.map(link => ({
             linkId: link.id,
             documentId: link.documentId,
-            document: link.document,
+            document: {
+              ...link.document,
+              isOwner: link.document.userId === userId,
+            },
             priority: link.priority,
             isActive: link.isActive,
             linkedAt: link.createdAt,
@@ -352,7 +361,13 @@ class KnowledgeBaseController {
         where,
         include: {
           document: {
-            select: { id: true, title: true, originalName: true }
+            select: { 
+              id: true, 
+              title: true, 
+              originalName: true,
+              isPublic: true,
+              userId: true,
+            }
           }
         }
       });
@@ -377,6 +392,8 @@ class KnowledgeBaseController {
             linkId: link.id,
             documentId: link.documentId,
             documentTitle: link.document.title,
+            isPublic: link.document.isPublic,
+            isOwner: link.document.userId === userId,
           })),
         }, `${deleteResult.count} document(s) unlinked successfully`)
       );
@@ -418,6 +435,16 @@ class KnowledgeBaseController {
           chatbotId,
           documentId,
         },
+        include: {
+          document: {
+            select: {
+              id: true,
+              title: true,
+              isPublic: true,
+              userId: true,
+            }
+          }
+        }
       });
 
       if (!link) {
@@ -439,6 +466,9 @@ class KnowledgeBaseController {
         createApiResponse({
           chatbotId,
           documentId,
+          documentTitle: link.document.title,
+          isPublic: link.document.isPublic,
+          isOwner: link.document.userId === userId,
           unlinkedAt: new Date().toISOString(),
         }, 'Document unlinked successfully')
       );

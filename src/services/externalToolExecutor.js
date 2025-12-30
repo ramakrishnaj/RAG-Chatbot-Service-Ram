@@ -8,6 +8,23 @@
 const logger = require('../utils/logger');
 const prismaManager = require('../config/prisma');
 
+// For multipart form data in Node.js
+// Use native FormData (Node.js 18+) for fetch compatibility
+// Fallback to form-data package if native FormData not available
+let FormData;
+if (globalThis.FormData) {
+  // Use native FormData (Node.js 18+)
+  FormData = globalThis.FormData;
+} else {
+  // Fallback to form-data package (older Node.js versions)
+  try {
+    FormData = require('form-data');
+  } catch (e) {
+    logger.warn('FormData not available, multipart support may be limited');
+    FormData = null;
+  }
+}
+
 class ExternalToolExecutor {
   constructor() {
     this.prisma = null;
@@ -20,6 +37,240 @@ class ExternalToolExecutor {
     if (!this.prisma) {
       this.prisma = prismaManager.getClient();
     }
+  }
+
+  /**
+   * Serialize body parameters based on format
+   */
+  serializeBody(bodyParams, bodyFormat, contentType, rawBodyKey = 'data') {
+    switch (bodyFormat) {
+      case 'json':
+        return this.serializeJsonBody(bodyParams, contentType);
+      case 'form':
+        return this.serializeFormBody(bodyParams, contentType);
+      case 'multipart':
+        return this.serializeMultipartBody(bodyParams, contentType);
+      case 'raw':
+        return this.serializeRawBody(bodyParams, contentType, rawBodyKey);
+      case 'xml':
+        return this.serializeXmlBody(bodyParams, contentType);
+      default:
+        logger.warn(`Unknown body format: ${bodyFormat}, defaulting to JSON`);
+        return this.serializeJsonBody(bodyParams, contentType);
+    }
+  }
+
+  /**
+   * Serialize JSON body (default)
+   */
+  serializeJsonBody(bodyParams, contentType) {
+    return {
+      body: JSON.stringify(bodyParams),
+      headers: {
+        'Content-Type': contentType || 'application/json'
+      }
+    };
+  }
+
+  /**
+   * Serialize form data (application/x-www-form-urlencoded)
+   */
+  serializeFormBody(bodyParams, contentType) {
+    const formData = new URLSearchParams();
+    this.flattenToFormData(bodyParams, formData);
+    
+    return {
+      body: formData.toString(),
+      headers: {
+        'Content-Type': contentType || 'application/x-www-form-urlencoded'
+      }
+    };
+  }
+
+  /**
+   * Flatten object to form data format
+   */
+  flattenToFormData(obj, formData, prefix = '') {
+    for (const [key, value] of Object.entries(obj)) {
+      if (value === null || value === undefined) {
+        continue;
+      }
+      
+      const formKey = prefix ? `${prefix}[${key}]` : key;
+      
+      if (Array.isArray(value)) {
+        value.forEach((item, index) => {
+          if (typeof item === 'object' && !Array.isArray(item) && item !== null) {
+            this.flattenToFormData(item, formData, `${formKey}[${index}]`);
+          } else {
+            formData.append(`${formKey}[]`, String(item));
+          }
+        });
+      } else if (typeof value === 'object') {
+        this.flattenToFormData(value, formData, formKey);
+      } else {
+        formData.append(formKey, String(value));
+      }
+    }
+  }
+
+  /**
+   * Serialize multipart form data
+   */
+  serializeMultipartBody(bodyParams, contentType) {
+    if (!FormData) {
+      throw new Error('FormData is not available. Node.js 18+ required for multipart support.');
+    }
+    
+    const formData = new FormData();
+    this.flattenToMultipart(bodyParams, formData);
+    
+    // Check if using native FormData (Node.js 18+) or form-data package
+    const isNativeFormData = typeof formData.getHeaders !== 'function';
+    
+    if (isNativeFormData) {
+      // Native FormData - fetch will automatically set Content-Type with boundary
+      // Don't set Content-Type manually, let fetch handle it
+      return {
+        body: formData,
+        headers: {} // fetch will set Content-Type automatically
+      };
+    } else {
+      // form-data package - get headers with boundary
+      const headers = formData.getHeaders();
+      logger.info('Using form-data package headers', {
+        contentType: headers['content-type'],
+        allHeaders: headers
+      });
+      return {
+        body: formData,
+        headers: {
+          ...headers,
+          'Content-Type': contentType || headers['content-type']
+        }
+      };
+    }
+  }
+
+  /**
+   * Flatten object to multipart form data
+   */
+  flattenToMultipart(obj, formData, prefix = '') {
+    for (const [key, value] of Object.entries(obj)) {
+      if (value === null || value === undefined) {
+        continue;
+      }
+      
+      const formKey = prefix ? `${prefix}[${key}]` : key;
+      
+      // Handle Buffer/Stream (file uploads)
+      if (Buffer.isBuffer(value) || (value && typeof value.pipe === 'function')) {
+        formData.append(formKey, value);
+      } else if (Array.isArray(value)) {
+        value.forEach((item, index) => {
+          if (typeof item === 'object' && !Array.isArray(item) && item !== null && !Buffer.isBuffer(item)) {
+            this.flattenToMultipart(item, formData, `${formKey}[${index}]`);
+          } else {
+            formData.append(`${formKey}[]`, item);
+          }
+        });
+      } else if (typeof value === 'object') {
+        this.flattenToMultipart(value, formData, formKey);
+      } else {
+        formData.append(formKey, String(value));
+      }
+    }
+  }
+
+  /**
+   * Serialize raw text body
+   */
+  serializeRawBody(bodyParams, contentType, rawBodyKey = 'data') {
+    // For raw format, use a specific key or the entire params as string
+    let rawContent;
+    
+    if (bodyParams[rawBodyKey] !== undefined) {
+      rawContent = bodyParams[rawBodyKey];
+    } else if (Object.keys(bodyParams).length === 1) {
+      rawContent = Object.values(bodyParams)[0];
+    } else {
+      // Multiple params, stringify as JSON (or could use first param)
+      rawContent = JSON.stringify(bodyParams);
+    }
+    
+    return {
+      body: typeof rawContent === 'string' ? rawContent : String(rawContent),
+      headers: {
+        'Content-Type': contentType || 'text/plain'
+      }
+    };
+  }
+
+  /**
+   * Serialize XML body
+   */
+  serializeXmlBody(bodyParams, contentType) {
+    let xmlContent;
+    
+    if (bodyParams.xml) {
+      // Direct XML string
+      xmlContent = bodyParams.xml;
+    } else if (bodyParams.root) {
+      // Convert object to XML with custom root name
+      xmlContent = this.objectToXml(bodyParams.root, bodyParams.rootName || 'root');
+    } else {
+      // Convert entire params object to XML
+      xmlContent = this.objectToXml(bodyParams);
+    }
+    
+    return {
+      body: xmlContent,
+      headers: {
+        'Content-Type': contentType || 'application/xml'
+      }
+    };
+  }
+
+  /**
+   * Convert object to XML string
+   */
+  objectToXml(obj, rootName = 'root') {
+    let xml = `<?xml version="1.0" encoding="UTF-8"?>\n<${rootName}>`;
+    
+    for (const [key, value] of Object.entries(obj)) {
+      if (value === null || value === undefined) {
+        continue;
+      }
+      
+      if (typeof value === 'object' && !Array.isArray(value)) {
+        xml += `\n  <${key}>${this.objectToXml(value, key)}</${key}>`;
+      } else if (Array.isArray(value)) {
+        value.forEach(item => {
+          if (typeof item === 'object' && !Array.isArray(item)) {
+            xml += `\n  <${key}>${this.objectToXml(item, key)}</${key}>`;
+          } else {
+            xml += `\n  <${key}>${this.escapeXml(String(item))}</${key}>`;
+          }
+        });
+      } else {
+        xml += `\n  <${key}>${this.escapeXml(String(value))}</${key}>`;
+      }
+    }
+    
+    xml += `\n</${rootName}>`;
+    return xml;
+  }
+
+  /**
+   * Escape XML special characters
+   */
+  escapeXml(str) {
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
   }
 
   /**
@@ -58,12 +309,16 @@ class ExternalToolExecutor {
         throw new Error('External tool missing endpoint');
       }
 
+      // Get body format configuration
+      const bodyFormat = tool.config?.bodyFormat || 'json';
+      const contentType = tool.config?.contentType;
+      const rawBodyKey = tool.config?.rawBodyKey || 'data';
+
       // Prepare request configuration
       const requestConfig = {
         method: tool.method || 'POST',
         headers: {
-          'Content-Type': 'application/json',
-          ...tool.headers
+          ...tool.headers // Start with tool headers (may include Content-Type)
         },
         timeout: (tool.timeout || 30) * 1000 // Convert to milliseconds
       };
@@ -131,9 +386,16 @@ class ExternalToolExecutor {
         requestUrl = url.toString();
       }
 
-      // Handle body parameters
+      // Handle body parameters with format-based serialization
       if (Object.keys(bodyParams).length > 0 && ['POST', 'PUT', 'PATCH'].includes(requestConfig.method)) {
-        requestConfig.body = JSON.stringify(bodyParams);
+        const { body, headers: bodyHeaders } = this.serializeBody(bodyParams, bodyFormat, contentType, rawBodyKey);
+        requestConfig.body = body;
+        // Merge body headers (Content-Type) with existing headers
+        // Body headers take precedence for Content-Type
+        requestConfig.headers = {
+          ...requestConfig.headers,
+          ...bodyHeaders
+        };
       }
 
       // Handle header parameters
@@ -155,21 +417,101 @@ class ExternalToolExecutor {
 
       clearTimeout(timeoutId);
 
-      // Parse response
-      let result;
-      const contentType = response.headers.get('content-type');
-      
-      if (contentType && contentType.includes('application/json')) {
-        result = await response.json();
-      } else {
-        result = { 
-          text: await response.text(),
-          statusText: response.statusText 
-        };
-      }
-
       const duration = Date.now() - startTime;
       const success = response.ok;
+      const responseContentType = response.headers.get('content-type') || '';
+
+      // Parse response based on content-type
+      let result;
+      let errorText = null;
+
+      // For error responses, capture error text first before parsing
+      if (!success) {
+        try {
+          // Clone response to read error text without consuming the stream
+          const responseClone = response.clone();
+          errorText = await responseClone.text();
+        } catch (e) {
+          // If cloning fails, try to read directly (may fail if already consumed)
+          try {
+            errorText = await response.text();
+          } catch (e2) {
+            errorText = null;
+          }
+        }
+        
+        logger.error('Tool execution failed', {
+          toolId: tool.id,
+          toolName: tool.name,
+          status: response.status,
+          statusText: response.statusText,
+          errorText: errorText ? errorText.substring(0, 500) : 'Unable to read error response',
+          contentType: responseContentType
+        });
+      }
+      
+      // Parse response body (use errorText if available, otherwise parse normally)
+      if (!success && errorText) {
+        // For errors, try to parse as JSON if possible, otherwise use text
+        try {
+          result = JSON.parse(errorText);
+        } catch (e) {
+          result = {
+            text: errorText,
+            statusText: response.statusText,
+            error: true
+          };
+        }
+      } else if (responseContentType.includes('application/json')) {
+        result = await response.json();
+      } else if (responseContentType.includes('application/xml') || responseContentType.includes('text/xml')) {
+        const xmlText = await response.text();
+        result = { 
+          xml: xmlText,
+          text: xmlText,
+          statusText: response.statusText 
+        };
+      } else if (responseContentType.includes('multipart/')) {
+        // Handle multipart response
+        try {
+          const formData = await response.formData();
+          const multipartData = {};
+          for (const [key, value] of formData.entries()) {
+            multipartData[key] = value instanceof File ? { filename: value.name, size: value.size } : value;
+          }
+          result = {
+            multipart: multipartData,
+            statusText: response.statusText
+          };
+        } catch (e) {
+          logger.warn('Failed to parse multipart response, falling back to text', e);
+          result = {
+            text: await response.text(),
+            statusText: response.statusText
+          };
+        }
+      } else if (responseContentType.includes('text/')) {
+        result = {
+          text: await response.text(),
+          statusText: response.statusText
+        };
+      } else {
+        // Binary or unknown content type
+        try {
+          const arrayBuffer = await response.arrayBuffer();
+          result = {
+            buffer: Buffer.from(arrayBuffer),
+            contentType: responseContentType,
+            statusText: response.statusText
+          };
+        } catch (e) {
+          // Fallback to text
+          result = {
+            text: await response.text(),
+            statusText: response.statusText
+          };
+        }
+      }
 
       // Update tool call record
       if (toolCall) {

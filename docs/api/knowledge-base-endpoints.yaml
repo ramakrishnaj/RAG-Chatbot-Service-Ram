@@ -5,7 +5,7 @@ paths:
   /api/v1/chatbots/{chatbotId}/knowledge-base/link:
     post:
       summary: Link documents to chatbot
-      description: Link documents from the library to a chatbot's knowledge base
+      description: Link documents from the library to a chatbot's knowledge base. You can link your own documents (public or private) or public documents from other users.
       tags: [Knowledge Base]
       security:
         - ApiKeyAuth: []
@@ -33,7 +33,7 @@ paths:
                     type: string
                   minItems: 1
                   maxItems: 50
-                  description: Array of document IDs to link
+                  description: Array of document IDs to link. Can include your own documents or public documents from other users.
                   example: ["doc_clp1234567890abcdef", "doc_clp0987654321fedcba"]
                 priority:
                   type: integer
@@ -74,11 +74,32 @@ paths:
                       data:
                         type: object
                         properties:
-                          linked:
+                          linkedDocuments:
                             type: array
                             items:
-                              $ref: '#/components/schemas/ChatbotDocument'
-                          skipped:
+                              type: object
+                              properties:
+                                linkId:
+                                  type: string
+                                documentId:
+                                  type: string
+                                document:
+                                  allOf:
+                                    - $ref: '#/components/schemas/LibraryDocumentSummary'
+                                    - type: object
+                                      properties:
+                                        isPublic:
+                                          type: boolean
+                                        isOwner:
+                                          type: boolean
+                                priority:
+                                  type: integer
+                                isActive:
+                                  type: boolean
+                                linkedAt:
+                                  type: string
+                                  format: date-time
+                          skippedDocuments:
                             type: array
                             items:
                               type: object
@@ -270,7 +291,7 @@ paths:
   /api/v1/chatbots/{chatbotId}/knowledge-base/{documentId}:
     delete:
       summary: Unlink document from chatbot
-      description: Remove the link between a chatbot and document
+      description: Remove the link between a chatbot and document. You can only unlink documents from your own chatbots. You can unlink any document (your own or public documents from others) from your chatbots.
       tags: [Knowledge Base]
       security:
         - ApiKeyAuth: []
@@ -305,11 +326,27 @@ paths:
                             type: string
                           documentId:
                             type: string
+                          documentTitle:
+                            type: string
+                          isPublic:
+                            type: boolean
+                            description: Whether the unlinked document was public
+                          isOwner:
+                            type: boolean
+                            description: Whether you owned the unlinked document
                           unlinkedAt:
                             type: string
                             format: date-time
         404:
-          $ref: '#/components/responses/NotFound'
+          description: Chatbot not found or you don't have permission to unlink from it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: "Chatbot not found"
+                code: "CHATBOT_NOT_FOUND"
         401:
           $ref: '#/components/responses/Unauthorized'
         500:
@@ -318,7 +355,7 @@ paths:
   /api/v1/chatbots/{chatbotId}/knowledge-base/unlink:
     delete:
       summary: Unlink multiple documents from chatbot (bulk)
-      description: Remove multiple documents from a chatbot's knowledge base
+      description: Remove multiple documents from a chatbot's knowledge base. You can only unlink documents from your own chatbots. You can unlink any document (your own or public documents from others) from your chatbots.
       tags: [Knowledge Base]
       security:
         - ApiKeyAuth: []
@@ -383,17 +420,30 @@ paths:
                             items:
                               type: object
                               properties:
-                                documentId:
-                                  type: string
                                 linkId:
                                   type: string
-                                unlinkedAt:
+                                documentId:
                                   type: string
-                                  format: date-time
+                                documentTitle:
+                                  type: string
+                                isPublic:
+                                  type: boolean
+                                  description: Whether the unlinked document was public
+                                isOwner:
+                                  type: boolean
+                                  description: Whether you owned the unlinked document
         400:
           $ref: '#/components/responses/BadRequest'
         404:
-          $ref: '#/components/responses/NotFound'
+          description: Chatbot not found or you don't have permission to unlink from it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: "Chatbot not found"
+                code: "CHATBOT_NOT_FOUND"
         401:
           $ref: '#/components/responses/Unauthorized'
         500:
@@ -568,6 +618,14 @@ components:
           items:
             type: string
           example: ["manual", "v2.0"]
+        isPublic:
+          type: boolean
+          example: false
+          description: Whether document is publicly accessible
+        isOwner:
+          type: boolean
+          example: true
+          description: Whether current user owns this document
         vectorCount:
           type: integer
           nullable: true
