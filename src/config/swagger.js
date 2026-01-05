@@ -199,29 +199,11 @@ All API responses follow a consistent format:
           agentName: { type: 'string', minLength: 1, maxLength: 50, example: 'Sarah' },
           welcomeMessage: { type: 'string', minLength: 1, maxLength: 500, example: 'Hello! How can I help you today?' },
           placeholderText: { type: 'string', maxLength: 100, example: 'Type your message...' },
-          appearance: {
-            type: 'object',
-            properties: {
-              primaryColor: { type: 'string', pattern: '^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$' },
-              primaryColorHover: { type: 'string', pattern: '^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$' }
-            }
-          },
-          settings: {
-            type: 'object',
-            properties: {
-              timezone: { type: 'string' },
-              inactivityTimeout: { type: 'number', minimum: 5, maximum: 180 }
-            }
-          },
-          aiConfig: {
-            type: 'object',
-            properties: {
-              model: { type: 'string', enum: ['gpt-4o-mini', 'gpt-4', 'gpt-4-'] },
-              temperature: { type: 'number', minimum: 0, maximum: 2 },
-              maxTokens: { type: 'number', minimum: 50, maximum: 1000 },
-              systemPrompt: { type: 'string', maxLength: 2000 }
-            }
-          }
+          primaryColor: { type: 'string', pattern: '^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$', example: '#007bff', description: 'Primary Color (hex format)' },
+          primaryColorHover: { type: 'string', pattern: '^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$', example: '#0056b3', description: 'Primary Color Hover (hex format)' },
+          inactivityTimeout: { type: 'number', minimum: 5, maximum: 180, example: 30, description: 'Inactivity Timeout in minutes' },
+          timezone: { type: 'string', example: 'UTC', description: 'Time Zone (IANA timezone identifier)' },
+          systemPrompt: { type: 'string', maxLength: 50000, example: 'You are a helpful AI assistant. Be friendly, concise, and helpful.', description: 'The AI system prompt (must be at top level, NOT nested in aiConfig). Maximum 50000 characters.' }
         }
       },
       

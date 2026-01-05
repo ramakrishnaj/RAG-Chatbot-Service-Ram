@@ -82,11 +82,11 @@ const createChatbotSchema = Joi.object({
     }),
 
   systemPrompt: Joi.string()
-    .max(2000)
+    .max(50000)
     .trim()
     .default('You are a helpful AI assistant. Be friendly, concise, and helpful.')
     .messages({
-      'string.max': 'System prompt must not exceed 2000 characters',
+      'string.max': 'System prompt must not exceed 50000 characters',
     }),
 });
 
@@ -156,10 +156,10 @@ const updateChatbotSchema = Joi.object({
     }),
 
   systemPrompt: Joi.string()
-    .max(2000)
+    .max(50000)
     .trim()
     .messages({
-      'string.max': 'System prompt must not exceed 2000 characters',
+      'string.max': 'System prompt must not exceed 50000 characters',
     }),
 }).min(1).messages({
   'object.min': 'At least one field must be provided for update',

@@ -101,16 +101,12 @@ paths:
                   title: "Sales Assistant"
                   agentName: "Alex"
                   welcomeMessage: "Hi there! I'm here to help you find the perfect product."
-                  appearance:
-                    primaryColor: "#28a745"
-                    primaryColorHover: "#218838"
-                  settings:
-                    inactivityTimeout: 45
-                    enableTypingIndicator: true
-                  aiConfig:
-                    model: "gpt-4"
-                    temperature: 0.8
-                    systemPrompt: "You are a helpful sales assistant focused on understanding customer needs."
+                  placeholderText: "Type your message..."
+                  primaryColor: "#28a745"
+                  primaryColorHover: "#218838"
+                  inactivityTimeout: 45
+                  timezone: "UTC"
+                  systemPrompt: "You are a helpful sales assistant focused on understanding customer needs."
       responses:
         201:
           description: Chatbot created successfully
@@ -204,11 +200,12 @@ paths:
                   title: "Customer Support Bot"
                   agentName: "Sarah"
                   welcomeMessage: "Hello! How can I help you today?"
-                  aiConfig:
-                    model: "gpt-4o-mini"
-                    temperature: 0.7
-                    maxTokens: 1500
-                    systemPrompt: "You are a helpful assistant.\\nAlways be polite and professional."
+                  placeholderText: "Type your message..."
+                  primaryColor: "#007bff"
+                  primaryColorHover: "#0056b3"
+                  inactivityTimeout: 30
+                  timezone: "UTC"
+                  systemPrompt: "You are a helpful assistant.\\nAlways be polite and professional."
           application/x-www-form-urlencoded:
             schema:
               type: object
@@ -225,24 +222,21 @@ paths:
                 placeholderText:
                   type: string
                   example: "Type your message..."
-                appearance[primaryColor]:
+                primaryColor:
                   type: string
                   example: "#007bff"
-                appearance[primaryColorHover]:
+                primaryColorHover:
                   type: string
                   example: "#0056b3"
-                aiConfig[model]:
-                  type: string
-                  example: "gpt-4o-mini"
-                aiConfig[temperature]:
-                  type: number
-                  example: 0.7
-                aiConfig[maxTokens]:
+                inactivityTimeout:
                   type: integer
-                  example: 150
-                aiConfig[systemPrompt]:
+                  example: 30
+                timezone:
                   type: string
-                  description: "Multiline text supported naturally (no escaping needed)"
+                  example: "UTC"
+                systemPrompt:
+                  type: string
+                  description: "The AI system prompt (multiline text supported naturally, no escaping needed)"
                   example: |
                     ## Instructions:
                     1. **Use the Knowledge Base:** When a website visitor asks about services, business hours, or general inquiries, refer to the **Knowledge Base** for the most accurate and up-to-date information.
@@ -252,12 +246,6 @@ paths:
                     3. **Avoid Guessing:** If you can't find an answer in the Knowledge Base, don't make assumptions. Instead, offer to have a team member follow up via email.
                     
                     4. **Chat Tone:** Keep your responses friendly, energetic, and conversational. Use positive, engaging language that feels warm and helpful in text form. Emojis can be used sparingly to enhance friendliness (e.g., 😊 or 👍).
-                settings[timeZone]:
-                  type: string
-                  example: "America/New_York"
-                settings[inactivityTimeout]:
-                  type: integer
-                  example: 30
           multipart/form-data:
             schema:
               type: object
@@ -270,23 +258,17 @@ paths:
                   type: string
                 placeholderText:
                   type: string
-                appearance[primaryColor]:
+                primaryColor:
                   type: string
-                appearance[primaryColorHover]:
+                primaryColorHover:
                   type: string
-                aiConfig[model]:
-                  type: string
-                aiConfig[temperature]:
-                  type: number
-                aiConfig[maxTokens]:
+                inactivityTimeout:
                   type: integer
-                aiConfig[systemPrompt]:
+                timezone:
                   type: string
-                  description: "Supports multiline text, emojis, and special characters without escaping"
-                settings[timeZone]:
+                systemPrompt:
                   type: string
-                settings[inactivityTimeout]:
-                  type: integer
+                  description: "The AI system prompt (supports multiline text, emojis, and special characters without escaping)"
       responses:
         200:
           description: Chatbot updated successfully
@@ -354,51 +336,31 @@ paths:
                 placeholderText:
                   type: string
                   example: "Ask me anything..."
-                appearance:
-                  type: object
-                  properties:
-                    primaryColor:
-                      type: string
-                      example: "#28a745"
-                    primaryColorHover:
-                      type: string
-                      example: "#218838"
-                aiConfig:
-                  type: object
-                  properties:
-                    model:
-                      type: string
-                      example: "gpt-4"
-                    temperature:
-                      type: number
-                      example: 0.8
-                    maxTokens:
-                      type: integer
-                      example: 200
-                    systemPrompt:
-                      type: string
-                      example: "You are a helpful customer service agent.\\nAlways be polite and professional."
-                settings:
-                  type: object
-                  properties:
-                    timeZone:
-                      type: string
-                      example: "America/Los_Angeles"
-                    inactivityTimeout:
-                      type: integer
-                      example: 45
+                primaryColor:
+                  type: string
+                  example: "#28a745"
+                primaryColorHover:
+                  type: string
+                  example: "#218838"
+                inactivityTimeout:
+                  type: integer
+                  example: 45
+                timezone:
+                  type: string
+                  example: "America/Los_Angeles"
+                systemPrompt:
+                  type: string
+                  example: "You are a helpful customer service agent.\\nAlways be polite and professional."
             examples:
               update_system_prompt:
                 summary: Update only system prompt
                 value:
-                  aiConfig:
-                    systemPrompt: "You are a helpful assistant.\\nFocus on being concise and accurate."
+                  systemPrompt: "You are a helpful assistant.\\nFocus on being concise and accurate."
               update_appearance:
                 summary: Update only appearance
                 value:
-                  appearance:
-                    primaryColor: "#ff6b35"
-                    primaryColorHover: "#e55a2b"
+                  primaryColor: "#ff6b35"
+                  primaryColorHover: "#e55a2b"
           application/x-www-form-urlencoded:
             schema:
               type: object
@@ -411,28 +373,22 @@ paths:
                   type: string
                 placeholderText:
                   type: string
-                appearance[primaryColor]:
+                primaryColor:
                   type: string
-                appearance[primaryColorHover]:
+                primaryColorHover:
                   type: string
-                aiConfig[model]:
-                  type: string
-                aiConfig[temperature]:
-                  type: number
-                aiConfig[maxTokens]:
+                inactivityTimeout:
                   type: integer
-                aiConfig[systemPrompt]:
+                timezone:
                   type: string
-                  description: "Multiline text supported naturally (no escaping needed)"
-                settings[timeZone]:
+                systemPrompt:
                   type: string
-                settings[inactivityTimeout]:
-                  type: integer
+                  description: "The AI system prompt (multiline text supported naturally, no escaping needed)"
             examples:
               update_prompt_formdata:
                 summary: Update system prompt with FormData (multiline friendly)
                 value:
-                  aiConfig[systemPrompt]: |
+                  systemPrompt: |
                     ## Updated Instructions:
                     1. Be helpful and friendly
                     2. Use the knowledge base when available

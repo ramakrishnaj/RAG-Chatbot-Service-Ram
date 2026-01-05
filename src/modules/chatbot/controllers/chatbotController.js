@@ -72,8 +72,8 @@ class ChatbotController {
    *                 example: "UTC"
    *               systemPrompt:
    *                 type: string
-   *                 maxLength: 2000
-   *                 description: The AI system prompt
+   *                 maxLength: 50000
+   *                 description: The AI system prompt (maximum 50000 characters)
    *                 example: "You are a helpful customer support assistant."
    *     responses:
    *       201:
