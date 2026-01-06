@@ -163,15 +163,15 @@ class LibraryController {
       const skip = (parseInt(page) - 1) * parseInt(limit);
       const take = parseInt(limit);
 
-      // Build where clause
+      // Build base where clause
       // Users can see: their own documents OR public documents from others
-      let where;
+      let baseFilter;
       if (includePublic === 'false' || includePublic === false) {
         // Only user's own documents
-        where = { userId };
+        baseFilter = { userId };
       } else {
         // User's documents + public documents from others
-        where = {
+        baseFilter = {
           OR: [
             { userId }, // User's own documents (public or private)
             { 
@@ -183,24 +183,44 @@ class LibraryController {
         };
       }
 
+      // Build additional filters
+      const additionalFilters = {};
+
+      // Search filter - searches in title, filename, or description
       if (search) {
-        where.OR = [
+        additionalFilters.OR = [
           { title: { contains: search, mode: 'insensitive' } },
           { originalName: { contains: search, mode: 'insensitive' } },
           { description: { contains: search, mode: 'insensitive' } },
         ];
       }
 
+      // Status filter
       if (status) {
-        where.status = status;
+        additionalFilters.status = status;
       }
 
+      // Tags filter
       if (tags) {
         const tagArray = Array.isArray(tags) ? tags : [tags];
         // Use Prisma's JSON filtering - check if any of the provided tags exist in the document's tags array
-        where.tags = {
+        additionalFilters.tags = {
           hasSome: tagArray,
         };
+      }
+
+      // Combine base filter with additional filters using AND
+      // This ensures all conditions must be met
+      let where;
+      if (Object.keys(additionalFilters).length > 0) {
+        where = {
+          AND: [
+            baseFilter,
+            additionalFilters
+          ]
+        };
+      } else {
+        where = baseFilter;
       }
 
       // Get documents with pagination
@@ -234,8 +254,9 @@ class LibraryController {
         status: doc.status,
         tags: doc.tags,
         isPublic: doc.isPublic,
+        userId: doc.userId, // Document owner's user ID
         isOwner: doc.userId === userId,
-        ownerId: doc.isPublic ? doc.userId : undefined, // Show owner for public docs
+        ownerId: doc.isPublic ? doc.userId : undefined, // Show owner for public docs (deprecated, use userId instead)
         vectorCount: doc.vectorCount,
         embeddingModel: doc.embeddingModel,
         linkedChatbots: doc.chatbotDocuments.map(cd => ({
@@ -327,8 +348,9 @@ class LibraryController {
         status: document.status,
         tags: document.tags,
         isPublic: document.isPublic,
+        userId: document.userId, // Document owner's user ID
+        ownerId: document.userId, // Alias for consistency
         isOwner: isOwner,
-        ownerId: document.isPublic ? document.userId : undefined, // Show owner for public docs
         vectorCount: document.vectorCount,
         embeddingModel: document.embeddingModel,
         processingMetadata: document.processingMetadata,
@@ -628,8 +650,9 @@ class LibraryController {
         tags: doc.tags,
         vectorCount: doc.vectorCount,
         embeddingModel: doc.embeddingModel,
+        userId: doc.userId, // Document owner's user ID
+        ownerId: doc.userId, // Alias for consistency
         isOwner: doc.userId === userId, // Indicate if current user owns it
-        ownerId: doc.userId, // Show owner ID
         linkedChatbotsCount: doc.chatbotDocuments.length,
         createdAt: doc.createdAt,
       }));

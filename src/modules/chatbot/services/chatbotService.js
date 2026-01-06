@@ -225,6 +225,7 @@ class ChatbotService {
           orderBy: { updatedAt: 'desc' },
           select: {
             id: true,
+            userId: true,
             title: true,
             agentName: true,
             welcomeMessage: true,

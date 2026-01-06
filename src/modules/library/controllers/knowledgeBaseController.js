@@ -118,6 +118,8 @@ class KnowledgeBaseController {
             documentId: link.documentId,
             document: {
               ...link.document,
+              userId: link.document.userId, // Document owner's user ID
+              ownerId: link.document.userId, // Alias for consistency
               isOwner: link.document.userId === userId,
             },
             priority: link.priority,
@@ -173,6 +175,7 @@ class KnowledgeBaseController {
           document: {
             select: {
               id: true,
+              userId: true,
               title: true,
               description: true,
               originalName: true,
@@ -207,7 +210,11 @@ class KnowledgeBaseController {
       const formattedDocuments = linkedDocuments.map(link => ({
         linkId: link.id,
         documentId: link.documentId,
-        document: link.document,
+        document: {
+          ...link.document,
+          userId: link.document.userId, // Document owner's user ID
+          ownerId: link.document.userId, // Alias for consistency
+        },
         priority: link.priority,
         isActive: link.isActive,
         config: link.config,
@@ -287,6 +294,7 @@ class KnowledgeBaseController {
           document: {
             select: {
               id: true,
+              userId: true,
               title: true,
               originalName: true,
               fileSize: true,
@@ -302,7 +310,11 @@ class KnowledgeBaseController {
         createApiResponse({
           linkId: updatedLink.id,
           documentId: updatedLink.documentId,
-          document: updatedLink.document,
+          document: {
+            ...updatedLink.document,
+            userId: updatedLink.document.userId, // Document owner's user ID
+            ownerId: updatedLink.document.userId, // Alias for consistency
+          },
           priority: updatedLink.priority,
           isActive: updatedLink.isActive,
           config: updatedLink.config,
@@ -392,6 +404,8 @@ class KnowledgeBaseController {
             linkId: link.id,
             documentId: link.documentId,
             documentTitle: link.document.title,
+            userId: link.document.userId, // Document owner's user ID
+            ownerId: link.document.userId, // Alias for consistency
             isPublic: link.document.isPublic,
             isOwner: link.document.userId === userId,
           })),
@@ -467,6 +481,8 @@ class KnowledgeBaseController {
           chatbotId,
           documentId,
           documentTitle: link.document.title,
+          userId: link.document.userId, // Document owner's user ID
+          ownerId: link.document.userId, // Alias for consistency
           isPublic: link.document.isPublic,
           isOwner: link.document.userId === userId,
           unlinkedAt: new Date().toISOString(),

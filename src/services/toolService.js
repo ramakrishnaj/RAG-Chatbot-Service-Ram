@@ -80,7 +80,12 @@ class ToolService {
         category,
       });
 
-      return tool;
+      // Format tool to include isOwner and ownerId
+      return {
+        ...tool,
+        ownerId: tool.userId, // Alias for consistency
+        isOwner: true, // User always owns the tool they just created
+      };
     } catch (error) {
       logger.error('Error creating tool:', error);
       throw error;
@@ -161,8 +166,15 @@ class ToolService {
         this.prisma.tool.count({ where }),
       ]);
 
+      // Format tools to include isOwner and ownerId
+      const formattedTools = tools.map(tool => ({
+        ...tool,
+        ownerId: tool.userId, // Alias for consistency
+        isOwner: tool.userId === userId, // Check if current user owns the tool
+      }));
+
       return {
-        tools,
+        tools: formattedTools,
         pagination: {
           page,
           limit,
@@ -205,7 +217,16 @@ class ToolService {
         },
       });
 
-      return tool;
+      if (!tool) {
+        return null;
+      }
+
+      // Format tool to include isOwner and ownerId
+      return {
+        ...tool,
+        ownerId: tool.userId, // Alias for consistency
+        isOwner: userId ? tool.userId === userId : false, // Check if current user owns the tool
+      };
     } catch (error) {
       logger.error('Error getting tool:', error);
       throw error;
@@ -253,7 +274,12 @@ class ToolService {
         updatedFields: Object.keys(updateData),
       });
 
-      return updatedTool;
+      // Format tool to include isOwner and ownerId
+      return {
+        ...updatedTool,
+        ownerId: updatedTool.userId, // Alias for consistency
+        isOwner: true, // User always owns the tool they're updating
+      };
     } catch (error) {
       logger.error('Error updating tool:', error);
       throw error;
@@ -411,7 +437,15 @@ class ToolService {
         ],
       });
 
-      return chatbotTools;
+      // Format tools to include isOwner and ownerId
+      return chatbotTools.map(chatbotTool => ({
+        ...chatbotTool,
+        tool: chatbotTool.tool ? {
+          ...chatbotTool.tool,
+          ownerId: chatbotTool.tool.userId, // Alias for consistency
+          isOwner: userId ? chatbotTool.tool.userId === userId : false, // Check if current user owns the tool
+        } : null,
+      }));
     } catch (error) {
       logger.error('Error getting chatbot tools:', error);
       throw error;
