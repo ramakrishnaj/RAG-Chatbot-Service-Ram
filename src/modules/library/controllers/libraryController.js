@@ -19,7 +19,8 @@ class LibraryController {
    */
   async uploadDocuments(req, res) {
     try {
-      const userId = req.headers['x-user-id'];
+      const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
       const files = req.files;
       const { title, description, tags, isPublic = false } = req.body;
       
@@ -148,7 +149,8 @@ class LibraryController {
    */
   async getDocuments(req, res) {
     try {
-      const userId = req.headers['x-user-id'];
+      const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
       const { 
         page = 1, 
         limit = 20, 
@@ -163,10 +165,21 @@ class LibraryController {
       const skip = (parseInt(page) - 1) * parseInt(limit);
       const take = parseInt(limit);
 
+      logger.info('Listing documents', { 
+        userId, 
+        isAdmin,
+        includePublic,
+        page,
+        limit 
+      });
+
       // Build base where clause
-      // Users can see: their own documents OR public documents from others
+      // Admins can see all documents, regular users see: their own documents OR public documents from others
       let baseFilter;
-      if (includePublic === 'false' || includePublic === false) {
+      if (isAdmin) {
+        // Admin can see all documents from all users
+        baseFilter = {};
+      } else if (includePublic === 'false' || includePublic === false) {
         // Only user's own documents
         baseFilter = { userId };
       } else {
@@ -296,17 +309,27 @@ class LibraryController {
    */
   async getDocument(req, res) {
     try {
-      const userId = req.headers['x-user-id'];
+      const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
       const { documentId } = req.params;
 
+      logger.info('Getting document details', { 
+        userId, 
+        isAdmin,
+        documentId 
+      });
+
+      // Build where clause - admins can access any document, regular users can access their own or public ones
+      let where = { id: documentId };
+      if (!isAdmin) {
+        where.OR = [
+          { userId }, // User owns it
+          { isPublic: true, status: 'COMPLETED' } // Or it's public
+        ];
+      }
+
       const document = await prismaManager.prisma.document.findFirst({
-        where: {
-          id: documentId,
-          OR: [
-            { userId }, // User owns it
-            { isPublic: true, status: 'COMPLETED' } // Or it's public
-          ]
-        },
+        where,
         include: {
           chatbotDocuments: {
             include: {
@@ -325,7 +348,7 @@ class LibraryController {
       }
 
       const isOwner = document.userId === userId;
-      const canDownload = isOwner; // Only owners can download
+      const canDownload = isOwner || isAdmin; // Owners and admins can download
 
       // Generate signed URL for download only for owners
       let downloadUrl = null;
@@ -387,21 +410,35 @@ class LibraryController {
    */
   async updateDocument(req, res) {
     try {
-      const userId = req.headers['x-user-id'];
+      const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
       const { documentId } = req.params;
       const { title, description, tags, isPublic } = req.body;
 
-      // Only owners can update documents
+      logger.info('Updating document', { 
+        userId, 
+        isAdmin,
+        documentId 
+      });
+
+      // Build where clause - admins can update any document, regular users can only update their own
+      let where = { id: documentId };
+      if (!isAdmin) {
+        where.userId = userId; // Must be owner to update
+      }
+
       const existingDocument = await prismaManager.prisma.document.findFirst({
-        where: {
-          id: documentId,
-          userId, // Must be owner to update
-        },
+        where,
       });
 
       if (!existingDocument) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
-          createErrorResponse('Document not found or you do not have permission to update it', 'DOCUMENT_NOT_FOUND')
+          createErrorResponse(
+            isAdmin 
+              ? 'Document not found' 
+              : 'Document not found or you do not have permission to update it', 
+            'DOCUMENT_NOT_FOUND'
+          )
         );
       }
 
@@ -449,15 +486,24 @@ class LibraryController {
    */
   async deleteDocument(req, res) {
     try {
-      const userId = req.headers['x-user-id'];
+      const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
       const { documentId } = req.params;
 
-      // Only owners can delete documents
+      logger.info('Deleting document', { 
+        userId, 
+        isAdmin,
+        documentId 
+      });
+
+      // Build where clause - admins can delete any document, regular users can only delete their own
+      let where = { id: documentId };
+      if (!isAdmin) {
+        where.userId = userId; // Must be owner to delete
+      }
+
       const document = await prismaManager.prisma.document.findFirst({
-        where: {
-          id: documentId,
-          userId, // Must be owner to delete
-        },
+        where,
         include: {
           chatbotDocuments: true,
         },
@@ -465,7 +511,12 @@ class LibraryController {
 
       if (!document) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
-          createErrorResponse('Document not found or you do not have permission to delete it', 'DOCUMENT_NOT_FOUND')
+          createErrorResponse(
+            isAdmin 
+              ? 'Document not found' 
+              : 'Document not found or you do not have permission to delete it', 
+            'DOCUMENT_NOT_FOUND'
+          )
         );
       }
 
@@ -521,15 +572,25 @@ class LibraryController {
    */
   async reprocessDocument(req, res) {
     try {
-      const userId = req.headers['x-user-id'];
+      const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
       const { documentId } = req.params;
 
-      // Verify document exists and belongs to user
+      logger.info('Reprocessing document', { 
+        userId, 
+        isAdmin,
+        documentId 
+      });
+
+      // Build where clause - admins can reprocess any document, regular users can only reprocess their own
+      let where = { id: documentId };
+      if (!isAdmin) {
+        where.userId = userId; // Must be owner to reprocess
+      }
+
+      // Verify document exists (and belongs to user if not admin)
       const document = await prismaManager.prisma.document.findFirst({
-        where: {
-          id: documentId,
-          userId,
-        },
+        where,
       });
 
       if (!document) {
@@ -585,7 +646,8 @@ class LibraryController {
    */
   async browsePublicDocuments(req, res) {
     try {
-      const userId = req.headers['x-user-id'];
+      const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
       const { 
         page = 1, 
         limit = 20, 

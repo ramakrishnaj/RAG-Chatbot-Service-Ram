@@ -111,7 +111,12 @@ paths:
   /api/v1/library/documents:
     get:
       summary: Get user's document library
-      description: Retrieve user's document library with filtering and pagination
+      description: |
+        Retrieve user's document library with filtering and pagination.
+        
+        **Regular Users:** Returns only documents owned by the authenticated user, plus public documents from other users (if `includePublic=true`).
+        
+        **Admin Users:** Returns all documents from all users (requires admin API key and admin user ID).
       tags: [Document Library]
       security:
         - ApiKeyAuth: []
@@ -205,7 +210,12 @@ paths:
   /api/v1/library/documents/{documentId}:
     get:
       summary: Get document details
-      description: Retrieve detailed information about a specific document. Users can view their own documents or public documents from other users.
+      description: |
+        Retrieve detailed information about a specific document.
+        
+        **Regular Users:** Can view their own documents or public documents from other users.
+        
+        **Admin Users:** Can view any document from any user (requires admin API key and admin user ID). Admins can also download any document.
       tags: [Document Library]
       security:
         - ApiKeyAuth: []
@@ -240,7 +250,7 @@ paths:
                                     type: string
                                     format: uri
                                     nullable: true
-                                    description: Signed URL for downloading (1 hour expiry). Only available to document owner.
+                                    description: Signed URL for downloading (1 hour expiry). Available to document owner or admin users.
                                   isPublic:
                                     type: boolean
                                     description: Whether document is publicly accessible
@@ -266,7 +276,12 @@ paths:
 
     put:
       summary: Update document details
-      description: Update document metadata (title, description, tags, isPublic). Only document owners can update.
+      description: |
+        Update document metadata (title, description, tags, isPublic).
+        
+        **Regular Users:** Can only update documents they own.
+        
+        **Admin Users:** Can update any document from any user (requires admin API key and admin user ID).
       tags: [Document Library]
       security:
         - ApiKeyAuth: []
@@ -331,7 +346,12 @@ paths:
 
     delete:
       summary: Delete document from library
-      description: Delete document from library. Only document owners can delete. Linked documents will be automatically unlinked.
+      description: |
+        Delete document from library. Linked documents will be automatically unlinked.
+        
+        **Regular Users:** Can only delete documents they own.
+        
+        **Admin Users:** Can delete any document from any user (requires admin API key and admin user ID).
       tags: [Document Library]
       security:
         - ApiKeyAuth: []
@@ -379,7 +399,12 @@ paths:
   /api/v1/library/documents/{documentId}/reprocess:
     post:
       summary: Reprocess document
-      description: Regenerate embeddings for the document
+      description: |
+        Regenerate embeddings for the document.
+        
+        **Regular Users:** Can only reprocess documents they own.
+        
+        **Admin Users:** Can reprocess any document from any user (requires admin API key and admin user ID).
       tags: [Document Library]
       security:
         - ApiKeyAuth: []
