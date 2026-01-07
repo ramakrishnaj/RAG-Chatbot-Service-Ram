@@ -94,8 +94,11 @@ class ToolService {
 
   /**
    * Get user's tools
+   * @param {string} userId - User ID
+   * @param {object} options - Query options
+   * @param {boolean} isAdmin - If true, return all tools (bypass ownership check)
    */
-  async getUserTools(userId, options = {}) {
+  async getUserTools(userId, options = {}, isAdmin = false) {
     try {
       if (!this.prisma) await this.initialize();
 
@@ -109,20 +112,28 @@ class ToolService {
 
       const skip = (page - 1) * limit;
       
-      // Build OR conditions
-      const orConditions = [];
+      // Build where clause
+      let where = {};
       
-      // Add user's own tools (if userId provided)
-      if (userId) {
-        orConditions.push({ userId });
+      // Admins can see all tools, regular users see their own + public tools
+      if (!isAdmin) {
+        const orConditions = [];
+        
+        // Add user's own tools (if userId provided)
+        if (userId) {
+          orConditions.push({ userId });
+        }
+        
+        // Add public tools (if includePublic is true)
+        if (includePublic) {
+          orConditions.push({ isPublic: true, isActive: true });
+        }
+        
+        if (orConditions.length > 0) {
+          where.OR = orConditions;
+        }
       }
-      
-      // Add public tools (if includePublic is true)
-      if (includePublic) {
-        orConditions.push({ isPublic: true, isActive: true });
-      }
-      
-      const where = orConditions.length > 0 ? { OR: orConditions } : {};
+      // If admin, where = {} (no filters) - returns all tools
 
       // Add category filter
       if (category) {
@@ -190,15 +201,18 @@ class ToolService {
 
   /**
    * Get tool by ID
+   * @param {string} toolId - Tool ID
+   * @param {string} userId - User ID
+   * @param {boolean} isAdmin - If true, bypass ownership check
    */
-  async getToolById(toolId, userId = null) {
+  async getToolById(toolId, userId = null, isAdmin = false) {
     try {
       if (!this.prisma) await this.initialize();
 
       const where = { id: toolId };
       
-      // If userId provided, ensure user owns tool or tool is public
-      if (userId) {
+      // Admins can access any tool, regular users can access their own or public tools
+      if (!isAdmin && userId) {
         where.OR = [
           { userId },
           { isPublic: true, isActive: true },
@@ -235,17 +249,24 @@ class ToolService {
 
   /**
    * Update tool
+   * @param {string} toolId - Tool ID
+   * @param {string} userId - User ID
+   * @param {object} updateData - Update data
+   * @param {boolean} isAdmin - If true, bypass ownership check
    */
-  async updateTool(toolId, userId, updateData) {
+  async updateTool(toolId, userId, updateData, isAdmin = false) {
     try {
       if (!this.prisma) await this.initialize();
 
-      // Check if tool exists and belongs to user
+      // Build where clause - admins can update any tool, regular users only their own
+      let where = { id: toolId };
+      if (!isAdmin) {
+        where.userId = userId;
+      }
+
+      // Check if tool exists (and belongs to user if not admin)
       const existingTool = await this.prisma.tool.findFirst({
-        where: {
-          id: toolId,
-          userId,
-        },
+        where,
       });
 
       if (!existingTool) {
@@ -288,17 +309,23 @@ class ToolService {
 
   /**
    * Delete tool
+   * @param {string} toolId - Tool ID
+   * @param {string} userId - User ID
+   * @param {boolean} isAdmin - If true, bypass ownership check
    */
-  async deleteTool(toolId, userId) {
+  async deleteTool(toolId, userId, isAdmin = false) {
     try {
       if (!this.prisma) await this.initialize();
 
-      // Check if tool exists and belongs to user
+      // Build where clause - admins can delete any tool, regular users only their own
+      let where = { id: toolId };
+      if (!isAdmin) {
+        where.userId = userId;
+      }
+
+      // Check if tool exists (and belongs to user if not admin)
       const existingTool = await this.prisma.tool.findFirst({
-        where: {
-          id: toolId,
-          userId,
-        },
+        where,
       });
 
       if (!existingTool) {
@@ -342,25 +369,33 @@ class ToolService {
 
   /**
    * Attach tool to chatbot
+   * @param {string} chatbotId - Chatbot ID
+   * @param {string} toolId - Tool ID
+   * @param {string} userId - User ID
+   * @param {object} config - Tool configuration
+   * @param {boolean} isAdmin - If true, bypass ownership checks
    */
-  async attachToolToChatbot(chatbotId, toolId, userId, config = {}) {
+  async attachToolToChatbot(chatbotId, toolId, userId, config = {}, isAdmin = false) {
     try {
       if (!this.prisma) await this.initialize();
 
-      // Verify chatbot belongs to user
+      // Build chatbot where clause - admins can attach to any chatbot, regular users only their own
+      let chatbotWhere = { id: chatbotId };
+      if (!isAdmin) {
+        chatbotWhere.userId = userId;
+      }
+
+      // Verify chatbot exists (and belongs to user if not admin)
       const chatbot = await this.prisma.chatbot.findFirst({
-        where: {
-          id: chatbotId,
-          userId,
-        },
+        where: chatbotWhere,
       });
 
       if (!chatbot) {
         throw new Error('Chatbot not found');
       }
 
-      // Verify tool exists and user has access
-      const tool = await this.getToolById(toolId, userId);
+      // Verify tool exists - admins can attach any tool, regular users can attach their own or public tools
+      const tool = await this.getToolById(toolId, userId, isAdmin);
       if (!tool) {
         throw new Error('Tool not found or access denied');
       }
@@ -405,20 +440,26 @@ class ToolService {
 
   /**
    * Get chatbot's tools
+   * @param {string} chatbotId - Chatbot ID
+   * @param {string} userId - User ID
+   * @param {boolean} isAdmin - If true, bypass ownership check
    */
-  async getChatbotTools(chatbotId, userId = null) {
+  async getChatbotTools(chatbotId, userId = null, isAdmin = false) {
     try {
       if (!this.prisma) await this.initialize();
 
       const where = { chatbotId, isEnabled: true };
 
-      // If userId provided, verify ownership
-      if (userId) {
+      // Build chatbot where clause - admins can view tools for any chatbot, regular users only their own
+      let chatbotWhere = { id: chatbotId };
+      if (!isAdmin && userId) {
+        chatbotWhere.userId = userId;
+      }
+
+      // Verify chatbot exists (and belongs to user if not admin)
+      if (userId || isAdmin) {
         const chatbot = await this.prisma.chatbot.findFirst({
-          where: {
-            id: chatbotId,
-            userId,
-          },
+          where: chatbotWhere,
         });
 
         if (!chatbot) {
@@ -453,18 +494,98 @@ class ToolService {
   }
 
   /**
-   * Detach tool from chatbot
+   * Update tool attachment configuration
+   * @param {string} chatbotId - Chatbot ID
+   * @param {string} toolId - Tool ID
+   * @param {string} userId - User ID
+   * @param {object} config - Updated configuration
+   * @param {boolean} isAdmin - If true, bypass ownership check
    */
-  async detachToolFromChatbot(chatbotId, toolId, userId) {
+  async updateToolAttachment(chatbotId, toolId, userId, config = {}, isAdmin = false) {
     try {
       if (!this.prisma) await this.initialize();
 
-      // Verify chatbot belongs to user
+      // Build chatbot where clause - admins can update attachments for any chatbot, regular users only their own
+      let chatbotWhere = { id: chatbotId };
+      if (!isAdmin) {
+        chatbotWhere.userId = userId;
+      }
+
+      // Verify chatbot exists (and belongs to user if not admin)
       const chatbot = await this.prisma.chatbot.findFirst({
+        where: chatbotWhere,
+      });
+
+      if (!chatbot) {
+        throw new Error('Chatbot not found');
+      }
+
+      // Check if attachment exists
+      const existingAttachment = await this.prisma.chatbotTool.findFirst({
         where: {
-          id: chatbotId,
-          userId,
+          chatbotId,
+          toolId,
         },
+      });
+
+      if (!existingAttachment) {
+        throw new Error('Tool attachment not found');
+      }
+
+      // Merge existing config with new config
+      const updatedConfig = {
+        ...existingAttachment.config,
+        ...config,
+      };
+
+      // Update the attachment
+      const updated = await this.prisma.chatbotTool.update({
+        where: {
+          id: existingAttachment.id,
+        },
+        data: {
+          config: updatedConfig,
+          updatedAt: new Date(),
+        },
+        include: {
+          tool: true,
+        },
+      });
+
+      logger.info('Tool attachment updated', {
+        chatbotId,
+        toolId,
+        userId,
+        isAdmin,
+      });
+
+      return updated;
+    } catch (error) {
+      logger.error('Error updating tool attachment:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Detach tool from chatbot
+   * @param {string} chatbotId - Chatbot ID
+   * @param {string} toolId - Tool ID
+   * @param {string} userId - User ID
+   * @param {boolean} isAdmin - If true, bypass ownership check
+   */
+  async detachToolFromChatbot(chatbotId, toolId, userId, isAdmin = false) {
+    try {
+      if (!this.prisma) await this.initialize();
+
+      // Build chatbot where clause - admins can detach from any chatbot, regular users only their own
+      let chatbotWhere = { id: chatbotId };
+      if (!isAdmin) {
+        chatbotWhere.userId = userId;
+      }
+
+      // Verify chatbot exists (and belongs to user if not admin)
+      const chatbot = await this.prisma.chatbot.findFirst({
+        where: chatbotWhere,
       });
 
       if (!chatbot) {
@@ -517,12 +638,17 @@ class ToolService {
 
   /**
    * Test tool execution
+   * @param {string} toolId - Tool ID
+   * @param {string} userId - User ID
+   * @param {object} testParameters - Test parameters
+   * @param {boolean} isAdmin - If true, bypass ownership check
    */
-  async testTool(toolId, userId, testParameters = {}) {
+  async testTool(toolId, userId, testParameters = {}, isAdmin = false) {
     try {
       if (!this.prisma) await this.initialize();
 
-      const tool = await this.getToolById(toolId, userId);
+      // Admins can test any tool, regular users can test their own or public tools
+      const tool = await this.getToolById(toolId, userId, isAdmin);
       if (!tool) {
         throw new Error('Tool not found');
       }

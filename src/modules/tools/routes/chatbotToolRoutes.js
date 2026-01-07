@@ -40,6 +40,16 @@ router.get('/:chatbotId/tools',
 );
 
 /**
+ * Update tool attachment configuration
+ * PUT /api/v1/chatbots/:chatbotId/tools/:toolId
+ */
+router.put('/:chatbotId/tools/:toolId',
+  toolValidator.validateChatbotId,
+  toolValidator.validateToolId,
+  toolController.updateToolAttachment
+);
+
+/**
  * Detach tool from chatbot
  * DELETE /api/v1/chatbots/:chatbotId/tools/:toolId
  */

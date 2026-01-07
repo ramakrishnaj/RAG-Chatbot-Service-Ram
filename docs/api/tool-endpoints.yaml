@@ -5,7 +5,12 @@ paths:
   /api/v1/tools:
     get:
       summary: List user's tools
-      description: Retrieve a paginated list of tools available to the user (custom tools only)
+      description: |
+        Retrieve a paginated list of tools available to the user.
+        
+        **Regular Users:** Returns their own tools plus public tools from other users (if `includePublic=true`).
+        
+        **Admin Users:** Returns all tools from all users (requires admin API key and admin user ID).
       tags: [Tools]
       security:
         - ApiKeyAuth: []
@@ -300,7 +305,12 @@ paths:
   /api/v1/tools/{toolId}:
     get:
       summary: Get tool details
-      description: Retrieve detailed information about a specific tool
+      description: |
+        Retrieve detailed information about a specific tool.
+        
+        **Regular Users:** Can view their own tools or public tools from other users.
+        
+        **Admin Users:** Can view any tool from any user (requires admin API key and admin user ID).
       tags: [Tools]
       security:
         - ApiKeyAuth: []
@@ -342,7 +352,12 @@ paths:
 
     put:
       summary: Update tool
-      description: Update an existing custom tool
+      description: |
+        Update an existing custom tool.
+        
+        **Regular Users:** Can only update tools they own.
+        
+        **Admin Users:** Can update any tool from any user (requires admin API key and admin user ID).
       tags: [Tools]
       security:
         - ApiKeyAuth: []
@@ -426,7 +441,12 @@ paths:
 
     delete:
       summary: Delete tool
-      description: Delete a custom tool. Tool must not be attached to any chatbots.
+      description: |
+        Delete a custom tool. Tool must not be attached to any chatbots.
+        
+        **Regular Users:** Can only delete tools they own.
+        
+        **Admin Users:** Can delete any tool from any user (requires admin API key and admin user ID).
       tags: [Tools]
       security:
         - ApiKeyAuth: []
@@ -487,7 +507,12 @@ paths:
   /api/v1/tools/{toolId}/test:
     post:
       summary: Test tool execution
-      description: Test a tool with provided parameters to verify it works correctly
+      description: |
+        Test a tool with provided parameters to verify it works correctly.
+        
+        **Regular Users:** Can test their own tools or public tools from other users.
+        
+        **Admin Users:** Can test any tool from any user (requires admin API key and admin user ID).
       tags: [Tools]
       security:
         - ApiKeyAuth: []

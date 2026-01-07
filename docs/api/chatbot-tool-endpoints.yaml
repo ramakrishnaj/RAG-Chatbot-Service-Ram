@@ -5,7 +5,12 @@ paths:
   /api/v1/chatbots/{chatbotId}/tools/attach:
     post:
       summary: Attach tool to chatbot
-      description: Attach a custom tool to a chatbot, enabling the chatbot to use the tool during conversations
+      description: |
+        Attach a custom tool to a chatbot, enabling the chatbot to use the tool during conversations.
+        
+        **Regular Users:** Can attach tools to their own chatbots. Can attach their own tools or public tools from other users.
+        
+        **Admin Users:** Can attach any tool to any chatbot (requires admin API key and admin user ID).
       tags: [Chatbot Tools]
       security:
         - ApiKeyAuth: []
@@ -142,7 +147,12 @@ paths:
   /api/v1/chatbots/{chatbotId}/tools:
     get:
       summary: Get chatbot's attached tools
-      description: Retrieve all tools attached to a specific chatbot
+      description: |
+        Retrieve all tools attached to a specific chatbot.
+        
+        **Regular Users:** Can only view tools attached to their own chatbots.
+        
+        **Admin Users:** Can view tools attached to any chatbot (requires admin API key and admin user ID).
       tags: [Chatbot Tools]
       security:
         - ApiKeyAuth: []
@@ -221,7 +231,12 @@ paths:
   /api/v1/chatbots/{chatbotId}/tools/{toolId}:
     put:
       summary: Update tool attachment configuration
-      description: Update the configuration of a tool attached to a chatbot
+      description: |
+        Update the configuration of a tool attached to a chatbot.
+        
+        **Regular Users:** Can only update tool attachments for their own chatbots.
+        
+        **Admin Users:** Can update tool attachments for any chatbot (requires admin API key and admin user ID).
       tags: [Chatbot Tools]
       security:
         - ApiKeyAuth: []
@@ -309,7 +324,12 @@ paths:
 
     delete:
       summary: Detach tool from chatbot
-      description: Remove a tool attachment from a chatbot, preventing the chatbot from using that tool
+      description: |
+        Remove a tool attachment from a chatbot, preventing the chatbot from using that tool.
+        
+        **Regular Users:** Can only detach tools from their own chatbots.
+        
+        **Admin Users:** Can detach tools from any chatbot (requires admin API key and admin user ID).
       tags: [Chatbot Tools]
       security:
         - ApiKeyAuth: []

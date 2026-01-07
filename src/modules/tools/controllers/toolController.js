@@ -47,6 +47,7 @@ class ToolController {
   async getTools(req, res) {
     try {
       const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
       const {
         page = 1,
         limit = 20,
@@ -54,6 +55,13 @@ class ToolController {
         search,
         includePublic = 'true',
       } = req.query;
+
+      logger.info('Listing tools', { 
+        userId, 
+        isAdmin,
+        category,
+        includePublic 
+      });
 
       const options = {
         page: parseInt(page),
@@ -63,7 +71,7 @@ class ToolController {
         includePublic: includePublic === 'true',
       };
 
-      const result = await toolService.getUserTools(userId, options);
+      const result = await toolService.getUserTools(userId, options, isAdmin);
 
       return res.json(
         createApiResponse(result, 'Tools retrieved successfully')
@@ -84,13 +92,23 @@ class ToolController {
   async getTool(req, res) {
     try {
       const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
       const { toolId } = req.params;
 
-      const tool = await toolService.getToolById(toolId, userId);
+      logger.info('Getting tool', { 
+        userId, 
+        isAdmin,
+        toolId 
+      });
+
+      const tool = await toolService.getToolById(toolId, userId, isAdmin);
 
       if (!tool) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
-          createErrorResponse('Tool not found', 'TOOL_NOT_FOUND')
+          createErrorResponse(
+            isAdmin ? 'Tool not found' : 'Tool not found or you do not have permission to access it',
+            'TOOL_NOT_FOUND'
+          )
         );
       }
 
@@ -112,10 +130,17 @@ class ToolController {
   async updateTool(req, res) {
     try {
       const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
       const { toolId } = req.params;
       const updateData = req.body;
 
-      const tool = await toolService.updateTool(toolId, userId, updateData);
+      logger.info('Updating tool', { 
+        userId, 
+        isAdmin,
+        toolId 
+      });
+
+      const tool = await toolService.updateTool(toolId, userId, updateData, isAdmin);
 
       if (!tool) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
@@ -141,13 +166,23 @@ class ToolController {
   async deleteTool(req, res) {
     try {
       const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
       const { toolId } = req.params;
 
-      const deleted = await toolService.deleteTool(toolId, userId);
+      logger.info('Deleting tool', { 
+        userId, 
+        isAdmin,
+        toolId 
+      });
+
+      const deleted = await toolService.deleteTool(toolId, userId, isAdmin);
 
       if (!deleted) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
-          createErrorResponse('Tool not found', 'TOOL_NOT_FOUND')
+          createErrorResponse(
+            isAdmin ? 'Tool not found' : 'Tool not found or you do not have permission to delete it',
+            'TOOL_NOT_FOUND'
+          )
         );
       }
 
@@ -176,10 +211,17 @@ class ToolController {
   async testTool(req, res) {
     try {
       const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
       const { toolId } = req.params;
       const testParameters = req.body;
 
-      const result = await toolService.testTool(toolId, userId, testParameters);
+      logger.info('Testing tool', { 
+        userId, 
+        isAdmin,
+        toolId 
+      });
+
+      const result = await toolService.testTool(toolId, userId, testParameters, isAdmin);
 
       return res.json(
         createApiResponse(result, 'Tool test completed')
@@ -199,14 +241,23 @@ class ToolController {
   async attachTool(req, res) {
     try {
       const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
       const { chatbotId } = req.params;
       const { toolId, config = {} } = req.body;
+
+      logger.info('Attaching tool to chatbot', { 
+        userId, 
+        isAdmin,
+        chatbotId,
+        toolId 
+      });
 
       const chatbotTool = await toolService.attachToolToChatbot(
         chatbotId,
         toolId,
         userId,
-        config
+        config,
+        isAdmin
       );
 
       return res.status(HTTP_STATUS.CREATED).json(
@@ -217,7 +268,10 @@ class ToolController {
       
       if (error.message.includes('not found')) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
-          createErrorResponse(error.message, 'RESOURCE_NOT_FOUND')
+          createErrorResponse(
+            isAdmin ? error.message : error.message + ' or you do not have permission',
+            'RESOURCE_NOT_FOUND'
+          )
         );
       }
 
@@ -234,15 +288,69 @@ class ToolController {
   }
 
   /**
+   * Update tool attachment configuration
+   * PUT /api/v1/chatbots/:chatbotId/tools/:toolId
+   */
+  async updateToolAttachment(req, res) {
+    try {
+      const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
+      const { chatbotId, toolId } = req.params;
+      const { config = {} } = req.body;
+
+      logger.info('Updating tool attachment configuration', { 
+        userId, 
+        isAdmin,
+        chatbotId,
+        toolId 
+      });
+
+      const updated = await toolService.updateToolAttachment(
+        chatbotId,
+        toolId,
+        userId,
+        config,
+        isAdmin
+      );
+
+      return res.json(
+        createApiResponse(updated, 'Tool attachment configuration updated successfully')
+      );
+    } catch (error) {
+      logger.error('Error in updateToolAttachment controller:', error);
+      
+      if (error.message.includes('not found')) {
+        return res.status(HTTP_STATUS.NOT_FOUND).json(
+          createErrorResponse(
+            isAdmin ? error.message : error.message + ' or you do not have permission',
+            'RESOURCE_NOT_FOUND'
+          )
+        );
+      }
+
+      return res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json(
+        createErrorResponse(MESSAGES.INTERNAL_SERVER_ERROR, 'TOOL_ATTACHMENT_UPDATE_ERROR')
+      );
+    }
+  }
+
+  /**
    * Get chatbot's tools
    * GET /api/v1/chatbots/:chatbotId/tools
    */
   async getChatbotTools(req, res) {
     try {
       const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
       const { chatbotId } = req.params;
 
-      const tools = await toolService.getChatbotTools(chatbotId, userId);
+      logger.info('Getting chatbot tools', { 
+        userId, 
+        isAdmin,
+        chatbotId 
+      });
+
+      const tools = await toolService.getChatbotTools(chatbotId, userId, isAdmin);
 
       return res.json(
         createApiResponse(tools, 'Chatbot tools retrieved successfully')
@@ -252,7 +360,10 @@ class ToolController {
       
       if (error.message.includes('not found')) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
-          createErrorResponse('Chatbot not found', 'CHATBOT_NOT_FOUND')
+          createErrorResponse(
+            isAdmin ? 'Chatbot not found' : 'Chatbot not found or you do not have permission',
+            'CHATBOT_NOT_FOUND'
+          )
         );
       }
 
@@ -269,12 +380,21 @@ class ToolController {
   async detachTool(req, res) {
     try {
       const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
       const { chatbotId, toolId } = req.params;
+
+      logger.info('Detaching tool from chatbot', { 
+        userId, 
+        isAdmin,
+        chatbotId,
+        toolId 
+      });
 
       const detached = await toolService.detachToolFromChatbot(
         chatbotId,
         toolId,
-        userId
+        userId,
+        isAdmin
       );
 
       if (!detached) {
@@ -291,7 +411,10 @@ class ToolController {
       
       if (error.message.includes('not found')) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
-          createErrorResponse('Chatbot not found', 'CHATBOT_NOT_FOUND')
+          createErrorResponse(
+            isAdmin ? 'Chatbot not found' : 'Chatbot not found or you do not have permission',
+            'CHATBOT_NOT_FOUND'
+          )
         );
       }
 
