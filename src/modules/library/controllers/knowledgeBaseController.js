@@ -17,8 +17,16 @@ class KnowledgeBaseController {
   async linkDocuments(req, res) {
     try {
       const { chatbotId } = req.params;
-      const userId = req.headers['x-user-id'];
+      const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
       const { documentIds, priority = 1, config = {} } = req.body;
+
+      logger.info('Linking documents to chatbot', { 
+        userId, 
+        isAdmin,
+        chatbotId,
+        documentIds 
+      });
 
       if (!documentIds || !Array.isArray(documentIds) || documentIds.length === 0) {
         return res.status(HTTP_STATUS.BAD_REQUEST).json(
@@ -26,31 +34,43 @@ class KnowledgeBaseController {
         );
       }
 
-      // Verify chatbot exists and belongs to user
+      // Build chatbot where clause - admins can link to any chatbot, regular users only their own
+      let chatbotWhere = { id: chatbotId };
+      if (!isAdmin) {
+        chatbotWhere.userId = userId;
+      }
+
+      // Verify chatbot exists (and belongs to user if not admin)
       const chatbot = await prismaManager.prisma.chatbot.findFirst({
-        where: {
-          id: chatbotId,
-          userId,
-        },
+        where: chatbotWhere,
       });
 
       if (!chatbot) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
-          createErrorResponse('Chatbot not found', 'CHATBOT_NOT_FOUND')
+          createErrorResponse(
+            isAdmin ? 'Chatbot not found' : 'Chatbot not found or you do not have permission',
+            'CHATBOT_NOT_FOUND'
+          )
         );
       }
 
+      // Build document where clause
+      // Admins can link any document, regular users can link: their own documents OR public documents
+      let documentWhere = {
+        id: { in: documentIds },
+        status: 'COMPLETED', // Only allow linking processed documents
+      };
+
+      if (!isAdmin) {
+        documentWhere.OR = [
+          { userId }, // User owns it
+          { isPublic: true } // Or it's public
+        ];
+      }
+
       // Verify all documents exist and are accessible
-      // Documents must be: owned by user OR public and completed
       const documents = await prismaManager.prisma.document.findMany({
-        where: {
-          id: { in: documentIds },
-          status: 'COMPLETED', // Only allow linking processed documents
-          OR: [
-            { userId }, // User owns it
-            { isPublic: true } // Or it's public
-          ]
-        },
+        where: documentWhere,
       });
 
       if (documents.length !== documentIds.length) {
@@ -58,7 +78,9 @@ class KnowledgeBaseController {
         const missingIds = documentIds.filter(id => !foundIds.includes(id));
         return res.status(HTTP_STATUS.BAD_REQUEST).json(
           createErrorResponse(
-            `Some documents not found, not processed, or not accessible: ${missingIds.join(', ')}`,
+            isAdmin
+              ? `Some documents not found or not processed: ${missingIds.join(', ')}`
+              : `Some documents not found, not processed, or not accessible: ${missingIds.join(', ')}`,
             'DOCUMENTS_NOT_FOUND'
           )
         );
@@ -145,20 +167,33 @@ class KnowledgeBaseController {
   async getChatbotKnowledgeBase(req, res) {
     try {
       const { chatbotId } = req.params;
-      const userId = req.headers['x-user-id'];
+      const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
       const { includeInactive = false } = req.query;
 
-      // Verify chatbot exists and belongs to user
+      logger.info('Getting chatbot knowledge base', { 
+        userId, 
+        isAdmin,
+        chatbotId 
+      });
+
+      // Build chatbot where clause - admins can view any chatbot, regular users only their own
+      let chatbotWhere = { id: chatbotId };
+      if (!isAdmin) {
+        chatbotWhere.userId = userId;
+      }
+
+      // Verify chatbot exists (and belongs to user if not admin)
       const chatbot = await prismaManager.prisma.chatbot.findFirst({
-        where: {
-          id: chatbotId,
-          userId,
-        },
+        where: chatbotWhere,
       });
 
       if (!chatbot) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
-          createErrorResponse('Chatbot not found', 'CHATBOT_NOT_FOUND')
+          createErrorResponse(
+            isAdmin ? 'Chatbot not found' : 'Chatbot not found or you do not have permission',
+            'CHATBOT_NOT_FOUND'
+          )
         );
       }
 
@@ -246,20 +281,34 @@ class KnowledgeBaseController {
   async updateDocumentLink(req, res) {
     try {
       const { chatbotId, linkId } = req.params;
-      const userId = req.headers['x-user-id'];
+      const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
       const { priority, isActive, config } = req.body;
 
-      // Verify chatbot belongs to user
+      logger.info('Updating document link', { 
+        userId, 
+        isAdmin,
+        chatbotId,
+        linkId 
+      });
+
+      // Build chatbot where clause - admins can update links for any chatbot, regular users only their own
+      let chatbotWhere = { id: chatbotId };
+      if (!isAdmin) {
+        chatbotWhere.userId = userId;
+      }
+
+      // Verify chatbot exists (and belongs to user if not admin)
       const chatbot = await prismaManager.prisma.chatbot.findFirst({
-        where: {
-          id: chatbotId,
-          userId,
-        },
+        where: chatbotWhere,
       });
 
       if (!chatbot) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
-          createErrorResponse('Chatbot not found', 'CHATBOT_NOT_FOUND')
+          createErrorResponse(
+            isAdmin ? 'Chatbot not found' : 'Chatbot not found or you do not have permission',
+            'CHATBOT_NOT_FOUND'
+          )
         );
       }
 
@@ -336,8 +385,17 @@ class KnowledgeBaseController {
   async unlinkDocuments(req, res) {
     try {
       const { chatbotId } = req.params;
-      const userId = req.headers['x-user-id'];
+      const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
       const { documentIds, linkIds } = req.body;
+
+      logger.info('Unlinking documents from chatbot', { 
+        userId, 
+        isAdmin,
+        chatbotId,
+        documentIds,
+        linkIds 
+      });
 
       if ((!documentIds || documentIds.length === 0) && (!linkIds || linkIds.length === 0)) {
         return res.status(HTTP_STATUS.BAD_REQUEST).json(
@@ -345,17 +403,23 @@ class KnowledgeBaseController {
         );
       }
 
-      // Verify chatbot belongs to user
+      // Build chatbot where clause - admins can unlink from any chatbot, regular users only their own
+      let chatbotWhere = { id: chatbotId };
+      if (!isAdmin) {
+        chatbotWhere.userId = userId;
+      }
+
+      // Verify chatbot exists (and belongs to user if not admin)
       const chatbot = await prismaManager.prisma.chatbot.findFirst({
-        where: {
-          id: chatbotId,
-          userId,
-        },
+        where: chatbotWhere,
       });
 
       if (!chatbot) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
-          createErrorResponse('Chatbot not found', 'CHATBOT_NOT_FOUND')
+          createErrorResponse(
+            isAdmin ? 'Chatbot not found' : 'Chatbot not found or you do not have permission',
+            'CHATBOT_NOT_FOUND'
+          )
         );
       }
 
@@ -427,19 +491,33 @@ class KnowledgeBaseController {
   async unlinkSingleDocument(req, res) {
     try {
       const { chatbotId, documentId } = req.params;
-      const userId = req.headers['x-user-id'];
+      const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
 
-      // Verify chatbot belongs to user
+      logger.info('Unlinking single document from chatbot', { 
+        userId, 
+        isAdmin,
+        chatbotId,
+        documentId 
+      });
+
+      // Build chatbot where clause - admins can unlink from any chatbot, regular users only their own
+      let chatbotWhere = { id: chatbotId };
+      if (!isAdmin) {
+        chatbotWhere.userId = userId;
+      }
+
+      // Verify chatbot exists (and belongs to user if not admin)
       const chatbot = await prismaManager.prisma.chatbot.findFirst({
-        where: {
-          id: chatbotId,
-          userId,
-        },
+        where: chatbotWhere,
       });
 
       if (!chatbot) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
-          createErrorResponse('Chatbot not found', 'CHATBOT_NOT_FOUND')
+          createErrorResponse(
+            isAdmin ? 'Chatbot not found' : 'Chatbot not found or you do not have permission',
+            'CHATBOT_NOT_FOUND'
+          )
         );
       }
 
@@ -504,8 +582,16 @@ class KnowledgeBaseController {
   async searchKnowledgeBase(req, res) {
     try {
       const { chatbotId } = req.params;
-      const userId = req.headers['x-user-id'];
+      const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
       const { query, limit = 5, threshold = 0.7 } = req.body;
+
+      logger.info('Searching knowledge base', { 
+        userId, 
+        isAdmin,
+        chatbotId,
+        queryLength: query?.length 
+      });
 
       if (!query || typeof query !== 'string') {
         return res.status(HTTP_STATUS.BAD_REQUEST).json(
@@ -513,17 +599,23 @@ class KnowledgeBaseController {
         );
       }
 
-      // Verify chatbot belongs to user
+      // Build chatbot where clause - admins can search any chatbot, regular users only their own
+      let chatbotWhere = { id: chatbotId };
+      if (!isAdmin) {
+        chatbotWhere.userId = userId;
+      }
+
+      // Verify chatbot exists (and belongs to user if not admin)
       const chatbot = await prismaManager.prisma.chatbot.findFirst({
-        where: {
-          id: chatbotId,
-          userId,
-        },
+        where: chatbotWhere,
       });
 
       if (!chatbot) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
-          createErrorResponse('Chatbot not found', 'CHATBOT_NOT_FOUND')
+          createErrorResponse(
+            isAdmin ? 'Chatbot not found' : 'Chatbot not found or you do not have permission',
+            'CHATBOT_NOT_FOUND'
+          )
         );
       }
 
