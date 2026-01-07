@@ -5,7 +5,12 @@ paths:
   /api/v1/chatbots:
     get:
       summary: List chatbots
-      description: Retrieve a paginated list of chatbots for the authenticated user
+      description: |
+        Retrieve a paginated list of chatbots.
+        
+        **Regular Users:** Returns only chatbots owned by the authenticated user.
+        
+        **Admin Users:** Returns all chatbots from all users (requires admin API key and admin user ID).
       tags: [Chatbots]
       security:
         - ApiKeyAuth: []
@@ -132,7 +137,12 @@ paths:
   /api/v1/chatbots/{id}:
     get:
       summary: Get chatbot details
-      description: Retrieve detailed information about a specific chatbot
+      description: |
+        Retrieve detailed information about a specific chatbot.
+        
+        **Regular Users:** Can only access chatbots they own.
+        
+        **Admin Users:** Can access any chatbot by ID (requires admin API key and admin user ID).
       tags: [Chatbots]
       security:
         - ApiKeyAuth: []
@@ -168,7 +178,11 @@ paths:
     put:
       summary: Update chatbot
       description: |
-        Update an existing chatbot's configuration. 
+        Update an existing chatbot's configuration.
+        
+        **Regular Users:** Can only update chatbots they own.
+        
+        **Admin Users:** Can update any chatbot (requires admin API key and admin user ID).
         
         **Supports multiple content types:**
         - `application/json` - Standard JSON (requires escaping newlines as \\n)
@@ -296,6 +310,10 @@ paths:
       description: |
         Partially update a chatbot's configuration. Only provided fields will be updated.
         
+        **Regular Users:** Can only update chatbots they own.
+        
+        **Admin Users:** Can update any chatbot (requires admin API key and admin user ID).
+        
         **Supports multiple content types:**
         - `application/json` - Standard JSON (requires escaping newlines as \\n)
         - `application/x-www-form-urlencoded` - Form data (recommended for multiline text)
@@ -414,7 +432,12 @@ paths:
     
     delete:
       summary: Delete chatbot
-      description: Permanently delete a chatbot and all associated data
+      description: |
+        Permanently delete a chatbot and all associated data.
+        
+        **Regular Users:** Can only delete chatbots they own.
+        
+        **Admin Users:** Can delete any chatbot (requires admin API key and admin user ID).
       tags: [Chatbots]
       security:
         - ApiKeyAuth: []
@@ -441,7 +464,12 @@ paths:
   /api/v1/chatbots/{id}/publish:
     post:
       summary: Publish or unpublish chatbot
-      description: Change the publication status of a chatbot
+      description: |
+        Change the publication status of a chatbot.
+        
+        **Regular Users:** Can only publish/unpublish chatbots they own.
+        
+        **Admin Users:** Can publish/unpublish any chatbot (requires admin API key and admin user ID).
       tags: [Chatbots]
       security:
         - ApiKeyAuth: []
@@ -495,7 +523,12 @@ paths:
   /api/v1/chatbots/{id}/embed-code:
     get:
       summary: Get embed code
-      description: Retrieve the embed code for integrating the chatbot into websites
+      description: |
+        Retrieve the embed code for integrating the chatbot into websites.
+        
+        **Regular Users:** Can only get embed code for chatbots they own.
+        
+        **Admin Users:** Can get embed code for any chatbot (requires admin API key and admin user ID).
       tags: [Chatbots]
       security:
         - ApiKeyAuth: []
@@ -549,7 +582,12 @@ paths:
   /api/v1/chatbots/{id}/conversations:
     get:
       summary: Get chatbot conversations
-      description: Retrieve all conversations for a specific chatbot with pagination and filtering
+      description: |
+        Retrieve all conversations for a specific chatbot with pagination and filtering.
+        
+        **Regular Users:** Can only view conversations for chatbots they own.
+        
+        **Admin Users:** Can view conversations for any chatbot (requires admin API key and admin user ID).
       tags: [Chatbots]
       security:
         - ApiKeyAuth: []

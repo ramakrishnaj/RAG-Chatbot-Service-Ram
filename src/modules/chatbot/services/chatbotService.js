@@ -125,16 +125,24 @@ class ChatbotService {
 
   /**
    * Get chatbot by ID (with user authentication)
+   * @param {string} chatbotId - Chatbot ID
+   * @param {string} userId - User ID
+   * @param {boolean} isAdmin - If true, bypass ownership check
+   * @returns {Promise<object|null>} - Chatbot object or null
    */
-  async getChatbotById(chatbotId, userId) {
+  async getChatbotById(chatbotId, userId, isAdmin = false) {
     try {
       if (!this.prisma) await this.initialize();
 
+      const where = { id: chatbotId };
+      
+      // Admin can access any chatbot, regular users can only access their own
+      if (!isAdmin) {
+        where.userId = userId;
+      }
+
       const chatbot = await this.prisma.chatbot.findFirst({
-        where: {
-          id: chatbotId,
-          userId,
-        },
+        where,
       });
 
       if (!chatbot) {
@@ -172,8 +180,12 @@ class ChatbotService {
 
   /**
    * List chatbots for a user
+   * @param {string} userId - User ID
+   * @param {object} options - Query options
+   * @param {boolean} isAdmin - If true, return all chatbots (bypass ownership check)
+   * @returns {Promise<object>} - Chatbots list with pagination
    */
-  async listChatbots(userId, options = {}) {
+  async listChatbots(userId, options = {}, isAdmin = false) {
     try {
       if (!this.prisma) await this.initialize();
 
@@ -185,7 +197,11 @@ class ChatbotService {
       } = options;
 
       // Build where clause
-      const where = { userId };
+      // Admin can see all chatbots, regular users can only see their own
+      const where = {};
+      if (!isAdmin) {
+        where.userId = userId;
+      }
 
       // Add search filter
       if (search) {
@@ -256,13 +272,18 @@ class ChatbotService {
 
   /**
    * Update chatbot
+   * @param {string} chatbotId - Chatbot ID
+   * @param {string} userId - User ID
+   * @param {object} updateData - Update data
+   * @param {boolean} isAdmin - If true, bypass ownership check
+   * @returns {Promise<object|null>} - Updated chatbot or null
    */
-  async updateChatbot(chatbotId, userId, updateData) {
+  async updateChatbot(chatbotId, userId, updateData, isAdmin = false) {
     try {
       if (!this.prisma) await this.initialize();
 
-      // Check if chatbot exists and belongs to user
-      const existingChatbot = await this.getChatbotById(chatbotId, userId);
+      // Check if chatbot exists (admin can update any chatbot, regular users only their own)
+      const existingChatbot = await this.getChatbotById(chatbotId, userId, isAdmin);
       if (!existingChatbot) {
         return null;
       }
@@ -337,43 +358,106 @@ class ChatbotService {
   /**
    * Partially update chatbot (PATCH)
    */
-  async patchChatbot(chatbotId, userId, partialData) {
+  /**
+   * Partially update chatbot
+   * @param {string} chatbotId - Chatbot ID
+   * @param {string} userId - User ID
+   * @param {object} partialData - Partial update data
+   * @param {boolean} isAdmin - If true, bypass ownership check
+   * @returns {Promise<object|null>} - Updated chatbot or null
+   */
+  async patchChatbot(chatbotId, userId, partialData, isAdmin = false) {
     try {
       if (!this.prisma) await this.initialize();
 
-      // Check if chatbot exists and belongs to user
-      const existingChatbot = await this.getChatbotById(chatbotId, userId);
+      // Check if chatbot exists (admin can update any chatbot, regular users only their own)
+      const existingChatbot = await this.getChatbotById(chatbotId, userId, isAdmin);
       if (!existingChatbot) {
         return null;
       }
 
-      // Filter out undefined/null values and empty objects
-      const cleanData = {};
-      
-      for (const [key, value] of Object.entries(partialData)) {
+      // Extract updatable fields (including special fields that need nesting)
+      const {
+        title,
+        agentName,
+        welcomeMessage,
+        placeholderText,
+        primaryColor,
+        primaryColorHover,
+        inactivityTimeout,
+        timezone,
+        systemPrompt,
+        // Allow direct updates to nested objects if provided
+        appearance,
+        settings,
+        aiConfig,
+        ...otherFields
+      } = partialData;
+
+      // Prepare update data
+      const data = {};
+
+      // Update basic fields
+      if (title !== undefined) data.title = title;
+      if (agentName !== undefined) data.agentName = agentName;
+      if (welcomeMessage !== undefined) data.welcomeMessage = welcomeMessage;
+      if (placeholderText !== undefined) data.placeholderText = placeholderText;
+
+      // Update appearance if color fields are provided
+      if (primaryColor !== undefined || primaryColorHover !== undefined) {
+        data.appearance = {
+          ...(existingChatbot.appearance || {}),
+          ...(primaryColor !== undefined && { primaryColor }),
+          ...(primaryColorHover !== undefined && { primaryColorHover }),
+        };
+      } else if (appearance !== undefined) {
+        // If appearance object is provided directly, merge it
+        data.appearance = {
+          ...(existingChatbot.appearance || {}),
+          ...appearance,
+        };
+      }
+
+      // Update settings if provided
+      if (inactivityTimeout !== undefined || timezone !== undefined) {
+        data.settings = {
+          ...(existingChatbot.settings || {}),
+          ...(inactivityTimeout !== undefined && { inactivityTimeout }),
+          ...(timezone !== undefined && { timezone }),
+        };
+      } else if (settings !== undefined) {
+        // If settings object is provided directly, merge it
+        data.settings = {
+          ...(existingChatbot.settings || {}),
+          ...settings,
+        };
+      }
+
+      // Update AI config if system prompt is provided
+      if (systemPrompt !== undefined) {
+        data.aiConfig = {
+          ...(existingChatbot.aiConfig || {}),
+          systemPrompt,
+        };
+      } else if (aiConfig !== undefined) {
+        // If aiConfig object is provided directly, merge it
+        data.aiConfig = {
+          ...(existingChatbot.aiConfig || {}),
+          ...aiConfig,
+        };
+      }
+
+      // Handle other fields (isActive, isPublished, etc.)
+      for (const [key, value] of Object.entries(otherFields)) {
         if (value !== undefined && value !== null) {
-          // Handle nested objects (like appearance, aiConfig, settings)
-          if (typeof value === 'object' && !Array.isArray(value)) {
-            const cleanNestedData = {};
-            for (const [nestedKey, nestedValue] of Object.entries(value)) {
-              if (nestedValue !== undefined && nestedValue !== null) {
-                cleanNestedData[nestedKey] = nestedValue;
-              }
-            }
-            if (Object.keys(cleanNestedData).length > 0) {
-              // Merge with existing nested data
-              cleanData[key] = {
-                ...(existingChatbot[key] || {}),
-                ...cleanNestedData
-              };
-            }
-          } else {
-            cleanData[key] = value;
+          // Skip nested objects that we've already handled
+          if (key !== 'appearance' && key !== 'settings' && key !== 'aiConfig') {
+            data[key] = value;
           }
         }
       }
 
-      if (Object.keys(cleanData).length === 0) {
+      if (Object.keys(data).length === 0) {
         // No valid data to update, return existing chatbot
         return existingChatbot;
       }
@@ -381,13 +465,13 @@ class ChatbotService {
       // Update only the provided fields
       const updatedChatbot = await this.prisma.chatbot.update({
         where: { id: chatbotId },
-        data: cleanData,
+        data,
       });
 
       logger.info('Chatbot partially updated successfully', {
         chatbotId,
         userId,
-        updatedFields: Object.keys(cleanData),
+        updatedFields: Object.keys(data),
       });
 
       return updatedChatbot;
@@ -400,12 +484,19 @@ class ChatbotService {
   /**
    * Delete chatbot
    */
-  async deleteChatbot(chatbotId, userId) {
+  /**
+   * Delete chatbot
+   * @param {string} chatbotId - Chatbot ID
+   * @param {string} userId - User ID
+   * @param {boolean} isAdmin - If true, bypass ownership check
+   * @returns {Promise<boolean>} - True if deleted, false if not found
+   */
+  async deleteChatbot(chatbotId, userId, isAdmin = false) {
     try {
       if (!this.prisma) await this.initialize();
 
-      // Check if chatbot exists and belongs to user
-      const existingChatbot = await this.getChatbotById(chatbotId, userId);
+      // Check if chatbot exists (admin can delete any chatbot, regular users only their own)
+      const existingChatbot = await this.getChatbotById(chatbotId, userId, isAdmin);
       if (!existingChatbot) {
         return false;
       }
@@ -431,12 +522,20 @@ class ChatbotService {
   /**
    * Publish or unpublish chatbot
    */
-  async togglePublishStatus(chatbotId, userId, isPublished) {
+  /**
+   * Toggle publish status
+   * @param {string} chatbotId - Chatbot ID
+   * @param {string} userId - User ID
+   * @param {boolean} isPublished - Publish status
+   * @param {boolean} isAdmin - If true, bypass ownership check
+   * @returns {Promise<object|null>} - Updated chatbot or null
+   */
+  async togglePublishStatus(chatbotId, userId, isPublished, isAdmin = false) {
     try {
       if (!this.prisma) await this.initialize();
 
-      // Check if chatbot exists and belongs to user
-      const existingChatbot = await this.getChatbotById(chatbotId, userId);
+      // Check if chatbot exists (admin can publish/unpublish any chatbot, regular users only their own)
+      const existingChatbot = await this.getChatbotById(chatbotId, userId, isAdmin);
       if (!existingChatbot) {
         return null;
       }
@@ -484,9 +583,16 @@ class ChatbotService {
   /**
    * Get embed code for chatbot
    */
-  async getEmbedCode(chatbotId, userId) {
+  /**
+   * Get embed code for chatbot
+   * @param {string} chatbotId - Chatbot ID
+   * @param {string} userId - User ID
+   * @param {boolean} isAdmin - If true, bypass ownership check
+   * @returns {Promise<object|null>} - Embed code data or null
+   */
+  async getEmbedCode(chatbotId, userId, isAdmin = false) {
     try {
-      const chatbot = await this.getChatbotById(chatbotId, userId);
+      const chatbot = await this.getChatbotById(chatbotId, userId, isAdmin);
       if (!chatbot) {
         return null;
       }
@@ -505,12 +611,20 @@ class ChatbotService {
   /**
    * Get all conversations for a chatbot
    */
-  async getChatbotConversations(chatbotId, userId, options = {}) {
+  /**
+   * Get chatbot conversations
+   * @param {string} chatbotId - Chatbot ID
+   * @param {string} userId - User ID
+   * @param {object} options - Query options
+   * @param {boolean} isAdmin - If true, bypass ownership check
+   * @returns {Promise<object|null>} - Conversations data or null
+   */
+  async getChatbotConversations(chatbotId, userId, options = {}, isAdmin = false) {
     try {
       const { page = 1, limit = 20, status, search } = options;
 
-      // Verify chatbot belongs to user
-      const chatbot = await this.getChatbotById(chatbotId, userId);
+      // Verify chatbot exists (admin can see conversations for any chatbot, regular users only their own)
+      const chatbot = await this.getChatbotById(chatbotId, userId, isAdmin);
       if (!chatbot) {
         return null;
       }

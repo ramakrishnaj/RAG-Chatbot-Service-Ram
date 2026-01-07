@@ -152,11 +152,17 @@ class ChatbotController {
   async listChatbots(req, res) {
     try {
       const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false; // Check if user is admin
       const options = req.query;
 
-      logger.info('Listing chatbots', { userId, options });
+      logger.info('Listing chatbots', { 
+        userId, 
+        isAdmin,
+        options 
+      });
 
-      const result = await chatbotService.listChatbots(userId, options);
+      // Pass isAdmin flag to service - admins see all chatbots, regular users see only their own
+      const result = await chatbotService.listChatbots(userId, options, isAdmin);
 
       res.json(
         createApiResponse(true, 'Chatbots retrieved successfully', result)
@@ -190,11 +196,17 @@ class ChatbotController {
   async getChatbot(req, res) {
     try {
       const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false; // Check if user is admin
       const chatbotId = req.params.id;
 
-      logger.info('Getting chatbot details', { userId, chatbotId });
+      logger.info('Getting chatbot details', { 
+        userId, 
+        isAdmin,
+        chatbotId 
+      });
 
-      const chatbot = await chatbotService.getChatbotById(chatbotId, userId);
+      // Pass isAdmin flag to service - admins can access any chatbot, regular users only their own
+      const chatbot = await chatbotService.getChatbotById(chatbotId, userId, isAdmin);
 
       if (!chatbot) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
@@ -218,7 +230,12 @@ class ChatbotController {
    * /api/v1/chatbots/{id}:
    *   put:
    *     summary: Update chatbot
-   *     description: Update an existing chatbot's configuration
+   *     description: |
+   *       Update an existing chatbot's configuration.
+   *       
+   *       **Regular Users:** Can only update chatbots they own.
+   *       
+   *       **Admin Users:** Can update any chatbot (requires admin API key and admin user ID).
    *     tags: [Chatbots]
    *     security:
    *       - ApiKeyAuth: []
@@ -234,12 +251,19 @@ class ChatbotController {
   async updateChatbot(req, res) {
     try {
       const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false; // Check if user is admin
       const chatbotId = req.params.id;
       const updateData = req.body;
 
-      logger.info('Updating chatbot', { userId, chatbotId, updateData });
+      logger.info('Updating chatbot', { 
+        userId, 
+        isAdmin,
+        chatbotId, 
+        updateData 
+      });
 
-      const chatbot = await chatbotService.updateChatbot(chatbotId, userId, updateData);
+      // Pass isAdmin flag - admins can update any chatbot, regular users only their own
+      const chatbot = await chatbotService.updateChatbot(chatbotId, userId, updateData, isAdmin);
 
       if (!chatbot) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
@@ -259,18 +283,83 @@ class ChatbotController {
   }
 
   /**
-   * Partially update chatbot (PATCH)
-   * PATCH /api/v1/chatbots/:id
+   * @swagger
+   * /api/v1/chatbots/{id}:
+   *   patch:
+   *     summary: Partially update chatbot
+   *     description: |
+   *       Partially update a chatbot's configuration. Only provided fields will be updated.
+   *       
+   *       **Regular Users:** Can only update chatbots they own.
+   *       
+   *       **Admin Users:** Can update any chatbot (requires admin API key and admin user ID).
+   *       
+   *       **Key differences from PUT:**
+   *       - Only updates fields you provide
+   *       - Missing fields are left unchanged
+   *       - No validation errors for missing required fields
+   *       - Perfect for updating just systemPrompt or appearance settings
+   *     tags: [Chatbots]
+   *     security:
+   *       - ApiKeyAuth: []
+   *       - UserIdAuth: []
+   *     parameters:
+   *       - in: path
+   *         name: id
+   *         required: true
+   *         schema:
+   *           type: string
+   *         description: Chatbot ID
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             properties:
+   *               title:
+   *                 type: string
+   *               agentName:
+   *                 type: string
+   *               welcomeMessage:
+   *                 type: string
+   *               placeholderText:
+   *                 type: string
+   *               primaryColor:
+   *                 type: string
+   *               primaryColorHover:
+   *                 type: string
+   *               inactivityTimeout:
+   *                 type: integer
+   *               timezone:
+   *                 type: string
+   *               systemPrompt:
+   *                 type: string
+   *                 maxLength: 50000
+   *     responses:
+   *       200:
+   *         description: Chatbot partially updated successfully
+   *       404:
+   *         description: Chatbot not found
+   *       401:
+   *         description: Unauthorized
    */
   async patchChatbot(req, res) {
     try {
       const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false; // Check if user is admin
       const chatbotId = req.params.id;
       const updateData = req.body;
 
-      logger.info('Partially updating chatbot', { userId, chatbotId, updateData });
+      logger.info('Partially updating chatbot', { 
+        userId, 
+        isAdmin,
+        chatbotId, 
+        updateData 
+      });
 
-      const chatbot = await chatbotService.patchChatbot(chatbotId, userId, updateData);
+      // Pass isAdmin flag - admins can update any chatbot, regular users only their own
+      const chatbot = await chatbotService.patchChatbot(chatbotId, userId, updateData, isAdmin);
 
       if (!chatbot) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
@@ -310,11 +399,17 @@ class ChatbotController {
   async deleteChatbot(req, res) {
     try {
       const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false; // Check if user is admin
       const chatbotId = req.params.id;
 
-      logger.info('Deleting chatbot', { userId, chatbotId });
+      logger.info('Deleting chatbot', { 
+        userId, 
+        isAdmin,
+        chatbotId 
+      });
 
-      const deleted = await chatbotService.deleteChatbot(chatbotId, userId);
+      // Pass isAdmin flag - admins can delete any chatbot, regular users only their own
+      const deleted = await chatbotService.deleteChatbot(chatbotId, userId, isAdmin);
 
       if (!deleted) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
@@ -365,12 +460,19 @@ class ChatbotController {
   async publishChatbot(req, res) {
     try {
       const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false; // Check if user is admin
       const chatbotId = req.params.id;
       const { isPublished } = req.body;
 
-      logger.info('Updating chatbot publish status', { userId, chatbotId, isPublished });
+      logger.info('Updating chatbot publish status', { 
+        userId, 
+        isAdmin,
+        chatbotId, 
+        isPublished 
+      });
 
-      const result = await chatbotService.togglePublishStatus(chatbotId, userId, isPublished);
+      // Pass isAdmin flag - admins can publish/unpublish any chatbot, regular users only their own
+      const result = await chatbotService.togglePublishStatus(chatbotId, userId, isPublished, isAdmin);
 
       if (!result) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
@@ -412,11 +514,17 @@ class ChatbotController {
   async getEmbedCode(req, res) {
     try {
       const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false; // Check if user is admin
       const chatbotId = req.params.id;
 
-      logger.info('Getting embed code', { userId, chatbotId });
+      logger.info('Getting embed code', { 
+        userId, 
+        isAdmin,
+        chatbotId 
+      });
 
-      const embedData = await chatbotService.getEmbedCode(chatbotId, userId);
+      // Pass isAdmin flag - admins can get embed code for any chatbot, regular users only their own
+      const embedData = await chatbotService.getEmbedCode(chatbotId, userId, isAdmin);
 
       if (!embedData) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(
@@ -442,17 +550,27 @@ class ChatbotController {
   async getChatbotConversations(req, res) {
     try {
       const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false; // Check if user is admin
       const chatbotId = req.params.id;
       const { page = 1, limit = 20, status, search } = req.query;
 
-      logger.info('Getting chatbot conversations', { userId, chatbotId, page, limit, status, search });
+      logger.info('Getting chatbot conversations', { 
+        userId, 
+        isAdmin,
+        chatbotId, 
+        page, 
+        limit, 
+        status, 
+        search 
+      });
 
+      // Pass isAdmin flag - admins can see conversations for any chatbot, regular users only their own
       const conversations = await chatbotService.getChatbotConversations(chatbotId, userId, {
         page: parseInt(page),
         limit: parseInt(limit),
         status,
         search,
-      });
+      }, isAdmin);
 
       if (!conversations) {
         return res.status(HTTP_STATUS.NOT_FOUND).json(

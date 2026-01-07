@@ -42,8 +42,9 @@ const validateApiKey = (req, res, next) => {
       );
     }
 
-    // Validate API key against configured API_SECRET_KEY
-    if (!isValidApiKey(apiKey)) {
+    // Validate API key against configured API keys (user or admin)
+    const keyValidation = validateApiKeyType(apiKey);
+    if (!keyValidation.isValid) {
       logger.logSecurity('INVALID_API_KEY', {
         apiKey: apiKey.substring(0, 8) + '...', // Log partial key for security
         userId,
@@ -56,15 +57,22 @@ const validateApiKey = (req, res, next) => {
       );
     }
 
+    // Check if user is admin: must have admin API key AND be in admin user list
+    const hasAdminKey = keyValidation.isAdminKey;
+    const isInAdminList = checkAdminUser(userId);
+    const isAdminUser = hasAdminKey && isInAdminList;
+
     // Add user info to request for use in controllers
     req.user = {
       id: userId,
       apiKey: apiKey,
+      isAdmin: isAdminUser,
     };
 
     // Log successful authentication
     logger.info('API key validated successfully', {
       userId,
+      isAdmin: isAdminUser,
       ip: req.ip,
       url: req.originalUrl,
     });
@@ -79,25 +87,59 @@ const validateApiKey = (req, res, next) => {
 };
 
 /**
- * Validate API key against configured secret key
+ * Validate API key against configured secret keys (user or admin)
  * Uses constant-time comparison to prevent timing attacks
+ * @param {string} apiKey - API key to validate
+ * @returns {object} - { isValid: boolean, isAdminKey: boolean }
  */
-const isValidApiKey = (apiKey) => {
+const validateApiKeyType = (apiKey) => {
   // Basic validation - check format and length
   if (!apiKey || typeof apiKey !== 'string') {
-    return false;
+    return { isValid: false, isAdminKey: false };
   }
 
-  // Get the configured API secret key
-  const configuredKey = config.security.apiSecretKey;
+  // Get the configured API secret keys
+  const userApiKey = config.security.apiSecretKey;
+  const adminApiKey = config.security.adminApiSecretKey;
   
-  if (!configuredKey) {
-    logger.error('API_SECRET_KEY is not configured in environment variables');
+  if (!userApiKey && !adminApiKey) {
+    logger.error('Neither API_SECRET_KEY nor ADMIN_API_SECRET_KEY is configured');
+    return { isValid: false, isAdminKey: false };
+  }
+
+  // Check admin key first (if configured)
+  if (adminApiKey && constantTimeCompare(apiKey, adminApiKey)) {
+    return { isValid: true, isAdminKey: true };
+  }
+
+  // Check user key
+  if (userApiKey && constantTimeCompare(apiKey, userApiKey)) {
+    return { isValid: true, isAdminKey: false };
+  }
+
+  return { isValid: false, isAdminKey: false };
+};
+
+/**
+ * Check if user ID is in admin list
+ * @param {string} userId - User ID to check
+ * @returns {boolean} - True if user is admin
+ */
+const checkAdminUser = (userId) => {
+  if (!userId || typeof userId !== 'string') {
     return false;
   }
 
-  // Use constant-time comparison to prevent timing attacks
-  return constantTimeCompare(apiKey, configuredKey);
+  const adminUserIds = config.security.adminUserIds || [];
+  return adminUserIds.includes(userId);
+};
+
+/**
+ * Legacy function for backward compatibility
+ * @deprecated Use validateApiKeyType instead
+ */
+const isValidApiKey = (apiKey) => {
+  return validateApiKeyType(apiKey).isValid;
 };
 
 /**

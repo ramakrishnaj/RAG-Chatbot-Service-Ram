@@ -32,10 +32,22 @@ A comprehensive AI-powered chatbot platform with LangChain integration, designed
 
 This API uses API key authentication. Include your API key in the request headers:
 
+**Regular Users:**
 \`\`\`
 X-API-Key: your_api_key_here
 X-User-ID: user_id_from_php_system
 \`\`\`
+
+**Admin Users:**
+\`\`\`
+X-API-Key: your_admin_api_key_here
+X-User-ID: admin_user_id_from_admin_list
+\`\`\`
+
+**Note:** Admin access requires:
+1. Admin API key (ADMIN_API_SECRET_KEY)
+2. User ID must be in ADMIN_USER_IDS list
+3. Admins can access all resources across all users via the same endpoints
 
 ## Rate Limiting
 

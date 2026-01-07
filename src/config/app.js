@@ -42,9 +42,13 @@ const config = {
 
   // Security Configuration
   security: {
-    apiSecretKey: process.env.API_SECRET_KEY,
+    apiSecretKey: process.env.API_SECRET_KEY, // Regular user API key
+    adminApiSecretKey: process.env.ADMIN_API_SECRET_KEY, // Admin API key (separate for security)
+    adminUserIds: process.env.ADMIN_USER_IDS ? 
+      process.env.ADMIN_USER_IDS.split(',').map(id => id.trim()) : [],
     rateLimitWindowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS, 10) || 900000, // 15 minutes
     rateLimitMaxRequests: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS, 10) || 100,
+    adminRateLimitMaxRequests: parseInt(process.env.ADMIN_RATE_LIMIT_MAX_REQUESTS, 10) || 50, // Lower limit for admin
     allowedOrigins: process.env.ALLOWED_ORIGINS ? 
       process.env.ALLOWED_ORIGINS.split(',') : ['*'],
   },
