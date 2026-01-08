@@ -285,9 +285,27 @@ class ChatbotMicroservice {
     this.app.use('/api', rateLimiter);
 
     // Static files for widget assets
-    this.app.use('/widget', express.static('public', {
+    // Serve widget files from public/widget directory
+    // Add CORS headers for widget script to allow cross-origin embedding
+    this.app.use('/widget', (req, res, next) => {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Cross-Origin-Embedder-Policy', 'unsafe-none');
+      next();
+    }, express.static('public/widget', {
       maxAge: config.widget.cacheTtl * 1000,
       etag: true,
+    }));
+
+    // Serve test HTML files from public directory
+    this.app.use(express.static('public', {
+      index: false, // Don't serve index.html automatically
+      setHeaders: (res, path) => {
+        if (path.endsWith('.html')) {
+          res.setHeader('Content-Type', 'text/html; charset=UTF-8');
+        }
+      }
     }));
 
     logger.info('✅ Express middleware configured');

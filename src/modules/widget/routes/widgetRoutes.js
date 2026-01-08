@@ -30,10 +30,10 @@ router.post('/:chatbotId/chat/init', widgetController.initializeChat);
 router.post('/:chatbotId/chat/message', widgetController.processMessage);
 
 /**
- * Get conversation history (optional)
- * GET /api/v1/widget/:chatbotId/chat/:conversationId/history
+ * Get conversation history (for resuming conversations)
+ * POST /api/v1/widget/:chatbotId/chat/history
  */
-router.get('/:chatbotId/chat/:conversationId/history', widgetController.getConversationHistory);
+router.post('/:chatbotId/chat/history', widgetController.getConversationHistory);
 
 /**
  * End conversation

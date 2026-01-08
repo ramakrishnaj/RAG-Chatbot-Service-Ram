@@ -568,12 +568,14 @@ class ChatbotService {
    */
   generateEmbedCode(chatbotId) {
     const widgetUrl = config.widget.cdnUrl || 'http://localhost:3000';
+    const apiBaseUrl = config.server.baseUrl || config.widget.cdnUrl || 'http://localhost:3000';
     
     return `<script>
   (function() {
     var chatbotScript = document.createElement('script');
     chatbotScript.src = '${widgetUrl}/widget/chatbot-widget.js';
     chatbotScript.setAttribute('data-chatbot-id', '${chatbotId}');
+    chatbotScript.setAttribute('data-api-url', '${apiBaseUrl}');
     chatbotScript.async = true;
     document.head.appendChild(chatbotScript);
   })();
@@ -597,9 +599,13 @@ class ChatbotService {
         return null;
       }
 
+      // Regenerate embed code with current API URL to ensure data-api-url is included
+      const currentEmbedCode = this.generateEmbedCode(chatbotId);
+      const apiBaseUrl = config.server.baseUrl || config.widget.cdnUrl || 'http://localhost:3000';
+
       return {
-        embedCode: chatbot.embedCode,
-        widgetUrl: `${config.widget.cdnUrl}/widget/chatbot-widget.js?id=${chatbotId}`,
+        embedCode: currentEmbedCode,
+        widgetUrl: `${apiBaseUrl}/widget/chatbot-widget.js?id=${chatbotId}`,
         instructions: 'Copy and paste this code into your website\'s HTML, preferably before the closing </body> tag.',
       };
     } catch (error) {
@@ -713,15 +719,6 @@ class ChatbotService {
       logger.error('Error getting chatbot conversations:', error);
       throw error;
     }
-  }
-
-  /**
-   * Generate embed code for chatbot widget
-   */
-  generateEmbedCode(chatbotId) {
-    const baseUrl = config.server.baseUrl || 'http://localhost:3000';
-    
-    return `<script src="${baseUrl}/widget/chatbot-widget.js" data-chatbot-id="${chatbotId}"></script>`;
   }
 }
 

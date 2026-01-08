@@ -103,7 +103,7 @@
       }
     }
 
-    // Initialize chat session
+    // Initialize chat session (or resume existing one)
     async initializeChat() {
       try {
         const response = await fetch(`${config.apiBaseUrl}/api/v1/widget/${CHATBOT_ID}/chat/init`, {
@@ -129,11 +129,58 @@
         const data = await response.json();
         if (data.success) {
           this.conversationId = data.data.conversationId;
-          this.addMessage('bot', config.welcomeMessage);
+          const resumed = data.data.resumed || false;
+          
+          if (resumed) {
+            console.log('Resumed conversation:', this.conversationId);
+            // Load conversation history when resuming
+            await this.loadConversationHistory();
+          } else {
+            console.log('Started new conversation:', this.conversationId);
+            // Show welcome message for new conversations only
+            this.addMessage('bot', config.welcomeMessage);
+          }
         }
       } catch (error) {
         console.error('Failed to initialize chat session:', error);
         this.addMessage('bot', config.welcomeMessage); // Show welcome message anyway
+      }
+    }
+
+    // Load conversation history (for resumed conversations)
+    async loadConversationHistory() {
+      try {
+        const response = await fetch(`${config.apiBaseUrl}/api/v1/widget/${CHATBOT_ID}/chat/history`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            conversationId: this.conversationId,
+            limit: 20 // Load last 20 messages
+          })
+        });
+
+        if (!response.ok) {
+          console.warn('Failed to load conversation history');
+          return;
+        }
+
+        const data = await response.json();
+        if (data.success && data.data.messages && data.data.messages.length > 0) {
+          // Add messages in chronological order
+          data.data.messages.reverse().forEach(msg => {
+            this.addMessage(
+              msg.sender === 'USER' ? 'user' : 'bot',
+              msg.content
+            );
+          });
+          
+          console.log(`Loaded ${data.data.messages.length} messages from conversation history`);
+        }
+      } catch (error) {
+        console.warn('Error loading conversation history:', error);
+        // Non-critical error, just continue without history
       }
     }
 
@@ -266,6 +313,42 @@
           background-color: #e9ecef;
           color: #333;
         }
+        
+        .chatbot-msg-text {
+          line-height: 1.5;
+          word-wrap: break-word;
+        }
+        
+        .chatbot-msg-text strong {
+          font-weight: 600;
+        }
+        
+        .chatbot-msg-text em {
+          font-style: italic;
+        }
+        
+        .chatbot-msg-text ul,
+        .chatbot-msg-text ol {
+          margin: 8px 0;
+          padding-left: 20px;
+        }
+        
+        .chatbot-msg-text ul {
+          list-style-type: disc;
+        }
+        
+        .chatbot-msg-text ol {
+          list-style-type: decimal;
+        }
+        
+        .chatbot-msg-text li {
+          margin: 4px 0;
+          line-height: 1.4;
+        }
+        
+        .chatbot-msg-text br {
+          line-height: 1.5;
+        }
 
         .chatbot-msg.right {
           justify-content: flex-end;
@@ -278,9 +361,8 @@
 
         .chatbot-msg-text {
           font-size: 14px;
-          line-height: 1.4;
+          line-height: 1.5;
           word-wrap: break-word;
-          white-space: pre-wrap;
         }
 
         .chatbot-msg-time {
@@ -525,6 +607,113 @@
       this.resetInactivityTimer();
     }
 
+    // Convert markdown to HTML (simple parser for common markdown)
+    markdownToHtml(text) {
+      if (!text) return '';
+      
+      // Escape HTML first to prevent XSS
+      const escapeHtml = (str) => {
+        const div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+      };
+      
+      // Split into lines for processing
+      const lines = text.split('\n');
+      const result = [];
+      let inOrderedList = false;
+      let inUnorderedList = false;
+      
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const trimmed = line.trim();
+        
+        // Check for numbered list (1. item)
+        const numberedMatch = trimmed.match(/^(\d+)\.\s+(.+)$/);
+        if (numberedMatch) {
+          if (inUnorderedList) {
+            result.push('</ul>');
+            inUnorderedList = false;
+          }
+          if (!inOrderedList) {
+            result.push('<ol>');
+            inOrderedList = true;
+          }
+          // Escape and process markdown in list item content
+          let itemContent = escapeHtml(numberedMatch[2]);
+          itemContent = this.processInlineMarkdown(itemContent);
+          result.push(`<li>${itemContent}</li>`);
+          continue;
+        }
+        
+        // Check for bullet list (- item or * item, but not if it's part of bold/italic)
+        const bulletMatch = trimmed.match(/^[-*]\s+(.+)$/);
+        if (bulletMatch && !trimmed.match(/\*\*/)) {
+          if (inOrderedList) {
+            result.push('</ol>');
+            inOrderedList = false;
+          }
+          if (!inUnorderedList) {
+            result.push('<ul>');
+            inUnorderedList = true;
+          }
+          // Escape and process markdown in list item content
+          let itemContent = escapeHtml(bulletMatch[1]);
+          itemContent = this.processInlineMarkdown(itemContent);
+          result.push(`<li>${itemContent}</li>`);
+          continue;
+        }
+        
+        // Close any open lists
+        if (inOrderedList) {
+          result.push('</ol>');
+          inOrderedList = false;
+        }
+        if (inUnorderedList) {
+          result.push('</ul>');
+          inUnorderedList = false;
+        }
+        
+        // Add the line (empty lines become breaks)
+        if (trimmed === '') {
+          result.push('<br>');
+        } else {
+          result.push(escapeHtml(line));
+        }
+      }
+      
+      // Close any remaining open lists
+      if (inOrderedList) {
+        result.push('</ol>');
+      }
+      if (inUnorderedList) {
+        result.push('</ul>');
+      }
+      
+      let html = result.join('\n');
+      
+      // Process inline markdown (bold, italic) in the entire HTML
+      html = this.processInlineMarkdown(html);
+      
+      // Convert remaining line breaks to <br> (but not if already <br>)
+      html = html.replace(/([^\n])\n([^\n<])/g, '$1<br>$2');
+      html = html.replace(/\n\n+/g, '<br><br>');
+      
+      return html;
+    }
+    
+    // Process inline markdown (bold and italic)
+    processInlineMarkdown(text) {
+      // Convert **bold** to <strong>
+      let html = text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+      
+      // Convert *italic* to <em> (but not if it's part of **bold**)
+      // Use a more careful regex that doesn't match **bold**
+      html = html.replace(/(?<!\*)\*([^*\n<>]+?)\*(?!\*)/g, '<em>$1</em>');
+      
+      return html;
+    }
+
     // Add message to chat
     addMessage(sender, text, isTyping = false) {
       const isUser = sender === 'user';
@@ -539,15 +728,27 @@
       messageElement.className = `chatbot-msg ${side}`;
       if (isTyping) messageElement.id = 'chatbot-typing-indicator';
       
+      // Format bot messages with markdown, keep user messages as plain text
+      const formattedText = isTyping 
+        ? this.createTypingIndicator() 
+        : (isUser ? this.escapeHtml(text) : this.markdownToHtml(text));
+      
       messageElement.innerHTML = `
         <div class="chatbot-msg-bubble">
-          <div class="chatbot-msg-text">${isTyping ? this.createTypingIndicator() : text}</div>
+          <div class="chatbot-msg-text">${formattedText}</div>
           <div class="chatbot-msg-time">${time}</div>
         </div>
       `;
 
       this.elements.messages.appendChild(messageElement);
       this.scrollToBottom();
+    }
+    
+    // Escape HTML for user messages
+    escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
     }
 
     // Create typing indicator
@@ -561,7 +762,7 @@
       `;
     }
 
-    // Get bot response
+    // Get bot response with streaming support
     async getBotResponse(message) {
       if (!this.conversationId) {
         this.addMessage('bot', "Sorry, I'm having trouble connecting. Please refresh the page and try again.");
@@ -582,6 +783,7 @@
           body: JSON.stringify({
             conversationId: this.conversationId,
             message: message,
+            stream: true, // Enable streaming
             metadata: {
               userAgent: navigator.userAgent,
               url: window.location.href,
@@ -600,11 +802,19 @@
           throw new Error(`HTTP ${response.status}: ${response.statusText}`);
         }
 
-        const data = await response.json();
-        if (data.success) {
-          this.addMessage('bot', data.data.response);
+        // Check if response is streaming (text/event-stream)
+        const contentType = response.headers.get('content-type') || '';
+        if (contentType.includes('text/event-stream')) {
+          // Handle streaming response
+          await this.handleStreamingResponse(response);
         } else {
-          throw new Error(data.message || 'Unknown error');
+          // Fallback to non-streaming response
+          const data = await response.json();
+          if (data.success) {
+            this.addMessage('bot', data.data.response);
+          } else {
+            throw new Error(data.message || 'Unknown error');
+          }
         }
       } catch (error) {
         console.error('Failed to get bot response:', error);
@@ -619,6 +829,86 @@
       } finally {
         this.elements.sendBtn.disabled = false;
         this.isLoading = false;
+      }
+    }
+
+    // Handle streaming response (Server-Sent Events)
+    async handleStreamingResponse(response) {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let messageElement = null;
+      let accumulatedText = '';
+
+      try {
+        // Create message element for streaming
+        const isUser = false;
+        const side = 'left';
+        const time = new Date().toLocaleTimeString('en-US', { 
+          hour: 'numeric', 
+          minute: '2-digit',
+          hour12: true 
+        });
+
+        messageElement = document.createElement('div');
+        messageElement.className = `chatbot-msg ${side}`;
+        messageElement.innerHTML = `
+          <div class="chatbot-msg-bubble">
+            <div class="chatbot-msg-text" id="streaming-message-content"></div>
+            <div class="chatbot-msg-time">${time}</div>
+          </div>
+        `;
+        this.elements.messages.appendChild(messageElement);
+        const contentElement = messageElement.querySelector('#streaming-message-content');
+
+        while (true) {
+          const { done, value } = await reader.read();
+          
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || ''; // Keep incomplete line in buffer
+
+          for (const line of lines) {
+            if (line.startsWith('data: ')) {
+              try {
+                const data = JSON.parse(line.slice(6));
+                
+                if (data.type === 'token') {
+                  // Append token to accumulated text
+                  accumulatedText += data.content;
+                  // Update message content with markdown formatting
+                  const formattedText = this.markdownToHtml(accumulatedText);
+                  contentElement.innerHTML = formattedText;
+                  this.scrollToBottom();
+                } else if (data.type === 'done') {
+                  // Finalize message with complete text
+                  const finalFormattedText = this.markdownToHtml(accumulatedText);
+                  contentElement.innerHTML = finalFormattedText;
+                  // Store final metadata if needed
+                  if (data.messageId) {
+                    messageElement.dataset.messageId = data.messageId;
+                  }
+                  this.scrollToBottom();
+                  return;
+                } else if (data.type === 'error') {
+                  throw new Error(data.error || 'Streaming error occurred');
+                }
+              } catch (parseError) {
+                console.warn('Failed to parse SSE data:', parseError);
+              }
+            }
+          }
+        }
+      } catch (error) {
+        console.error('Error reading stream:', error);
+        if (messageElement) {
+          messageElement.remove();
+        }
+        throw error;
+      } finally {
+        reader.releaseLock();
       }
     }
 

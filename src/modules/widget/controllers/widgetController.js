@@ -50,7 +50,7 @@ class WidgetController {
       };
 
       return res.json(
-        createApiResponse(widgetConfig, 'Widget configuration retrieved successfully')
+        createApiResponse(true, 'Widget configuration retrieved successfully', widgetConfig)
       );
 
     } catch (error) {
@@ -87,19 +87,20 @@ class WidgetController {
         );
       }
 
-      // Initialize chat session
+      // Initialize chat session (or resume existing one)
       const chatSession = await chatService.initializeChat(chatbotId, sessionId);
 
       return res.json(
-        createApiResponse({
+        createApiResponse(true, 'Chat session initialized successfully', {
           conversationId: chatSession.conversationId,
-          sessionId: chatSession.sessionId,
+          resumed: chatSession.resumed || false,
+          welcomeMessage: chatSession.chatbot?.welcomeMessage || null,
           chatbot: {
             id: chatbot.id,
             title: chatbot.title,
             agentName: chatbot.agentName
           }
-        }, 'Chat session initialized successfully')
+        })
       );
 
     } catch (error) {
@@ -111,13 +112,13 @@ class WidgetController {
   }
 
   /**
-   * Process chat message from widget
+   * Process chat message from widget with streaming support
    * POST /api/v1/widget/:chatbotId/chat/message
    */
   async processMessage(req, res) {
     try {
       const { chatbotId } = req.params;
-      const { conversationId, message, metadata = {} } = req.body;
+      const { conversationId, message, metadata = {}, stream = true } = req.body;
 
       if (!conversationId || !message?.trim()) {
         return res.status(HTTP_STATUS.BAD_REQUEST).json(
@@ -128,7 +129,8 @@ class WidgetController {
       logger.info('Processing widget message', { 
         chatbotId, 
         conversationId, 
-        messageLength: message.length 
+        messageLength: message.length,
+        stream
       });
 
       // Add widget-specific metadata
@@ -141,17 +143,66 @@ class WidgetController {
         timestamp: new Date().toISOString()
       };
 
-      // Process the message
-      const result = await chatService.processMessage(conversationId, message, enrichedMetadata);
+      // If streaming is requested, use streaming response
+      if (stream !== false) {
+        // Set headers for Server-Sent Events (SSE)
+        res.setHeader('Content-Type', 'text/event-stream');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('Connection', 'keep-alive');
+        res.setHeader('X-Accel-Buffering', 'no'); // Disable nginx buffering
 
-      return res.json(
-        createApiResponse({
-          messageId: result.messageId,
-          response: result.response,
-          conversationId: result.conversationId,
-          timestamp: result.timestamp
-        }, 'Message processed successfully')
-      );
+        try {
+          // Stream the response
+          const stream = chatService.streamResponse(conversationId, message, enrichedMetadata);
+          
+          for await (const chunk of stream) {
+            if (chunk.type === 'token') {
+              // Send token as SSE
+              res.write(`data: ${JSON.stringify({ type: 'token', content: chunk.content })}\n\n`);
+            } else if (chunk.type === 'done') {
+              // Send final metadata
+              res.write(`data: ${JSON.stringify({ 
+                type: 'done',
+                messageId: chunk.messageId,
+                conversationId: chunk.conversationId,
+                timestamp: chunk.timestamp,
+                toolCalls: chunk.toolCalls || [],
+                ragRetrievals: chunk.ragRetrievals || [],
+              })}\n\n`);
+              res.end();
+              return;
+            } else if (chunk.type === 'error') {
+              res.write(`data: ${JSON.stringify({ 
+                type: 'error', 
+                error: chunk.error 
+              })}\n\n`);
+              res.end();
+              return;
+            }
+          }
+        } catch (streamError) {
+          logger.error('Error in streaming response:', streamError);
+          res.write(`data: ${JSON.stringify({ 
+            type: 'error', 
+            error: streamError.message || 'Streaming error occurred'
+          })}\n\n`);
+          res.end();
+        }
+      } else {
+        // Non-streaming fallback (original behavior)
+        const result = await chatService.processMessage(conversationId, message, enrichedMetadata);
+
+        return res.json(
+          createApiResponse(true, 'Message processed successfully', {
+            messageId: result.messageId,
+            response: result.response,
+            conversationId: result.conversationId,
+            timestamp: result.timestamp,
+            toolCalls: result.toolCalls || [],
+            ragRetrievals: result.ragRetrievals || [],
+          })
+        );
+      }
 
     } catch (error) {
       logger.error('Error in processMessage:', error);
@@ -195,7 +246,7 @@ class WidgetController {
       }
 
       return res.json(
-        createApiResponse(history, 'Conversation history retrieved successfully')
+        createApiResponse(true, 'Conversation history retrieved successfully', history)
       );
 
     } catch (error) {
@@ -226,7 +277,7 @@ class WidgetController {
       }
 
       return res.json(
-        createApiResponse({ conversationId, endedAt: result.endedAt }, 'Conversation ended successfully')
+        createApiResponse(true, 'Conversation ended successfully', { conversationId, endedAt: result.endedAt })
       );
 
     } catch (error) {

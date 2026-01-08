@@ -17,9 +17,10 @@ class ChatService {
   }
 
   /**
-   * Initialize a chat session
+   * Initialize or resume a chat session
+   * Resumes recent ACTIVE conversations (< 30 min), otherwise creates new one
    */
-  async initializeChat(chatbotId, sessionId = null) {
+  async initializeChat(chatbotId, sessionId = null, inactivityMinutes = 30) {
     try {
       // Get chatbot configuration
       const chatbot = await this.prisma.chatbot.findUnique({
@@ -34,29 +35,82 @@ class ChatService {
         throw new Error('Chatbot not found or not active');
       }
 
-      // Generate conversation ID and session ID
-      const conversationId = uuidv4();
+      // Generate session ID if not provided
       const actualSessionId = sessionId || uuidv4();
 
-      // Create or get conversation
-      let conversation = await this.prisma.conversation.findUnique({
-        where: { id: conversationId },
+      // Check for existing ACTIVE conversation for this session
+      const cutoffTime = new Date(Date.now() - inactivityMinutes * 60 * 1000);
+      const existingConversation = await this.prisma.conversation.findFirst({
+        where: {
+          chatbotId,
+          sessionId: actualSessionId,
+          status: 'ACTIVE',
+          updatedAt: {
+            gte: cutoffTime, // Only resume if updated within last X minutes
+          },
+        },
+        orderBy: {
+          updatedAt: 'desc',
+        },
       });
 
-      if (!conversation) {
-        conversation = await this.prisma.conversation.create({
+      // If found recent active conversation, resume it
+      if (existingConversation) {
+        logger.info(`Resuming conversation ${existingConversation.id} for session ${actualSessionId}`);
+        
+        // Get chat chain
+        const chatChain = await this.getChatChain(chatbot);
+        
+        return {
+          conversationId: existingConversation.id,
+          resumed: true,
+          chatbot: {
+            id: chatbot.id,
+            title: chatbot.title,
+            agentName: chatbot.agentName,
+            welcomeMessage: null, // Don't show welcome message on resume
+            placeholderText: chatbot.placeholderText,
+            appearance: chatbot.appearance,
+            settings: chatbot.settings,
+          },
+          chain: chatChain,
+        };
+      }
+
+      // No recent conversation found, create new one
+      const conversationId = uuidv4();
+      const conversation = await this.prisma.conversation.create({
+        data: {
+          id: conversationId,
+          chatbotId,
+          sessionId: actualSessionId,
+          status: 'ACTIVE',
+          visitorInfo: {
+            userAgent: null,
+            ipAddress: null,
+            referrer: null,
+          },
+        },
+      });
+
+      logger.info(`Created new conversation ${conversationId} for session ${actualSessionId}`);
+
+      // Save welcome message as first BOT message in conversation history
+      if (chatbot.welcomeMessage && chatbot.welcomeMessage.trim()) {
+        await this.prisma.message.create({
           data: {
-            id: conversationId,
-            chatbotId,
-            sessionId: actualSessionId,
-            status: 'ACTIVE',
-            visitorInfo: {
-              userAgent: null,
-              ipAddress: null,
-              referrer: null,
+            id: uuidv4(),
+            conversationId: conversation.id,
+            sender: 'BOT',
+            content: chatbot.welcomeMessage,
+            metadata: {
+              type: 'welcome',
+              model: chatbot.aiConfig?.model || 'gpt-4o-mini',
+              timestamp: new Date().toISOString(),
             },
           },
         });
+        logger.info(`Saved welcome message for conversation ${conversation.id}`);
       }
 
       // Get or create chat chain
@@ -64,6 +118,7 @@ class ChatService {
 
       return {
         conversationId,
+        resumed: false,
         chatbot: {
           id: chatbot.id,
           title: chatbot.title,
@@ -87,6 +142,14 @@ class ChatService {
    */
   async processMessage(conversationId, message, metadata = {}) {
     try {
+      // Periodically clean up stale conversations (every ~10th message)
+      // This is a lightweight check that runs occasionally
+      if (Math.random() < 0.1) {
+        this.endStaleConversations(30).catch(err => {
+          logger.warn('Background cleanup of stale conversations failed:', err);
+        });
+      }
+
       // Get conversation
       const conversation = await this.prisma.conversation.findUnique({
         where: { id: conversationId },
@@ -101,6 +164,10 @@ class ChatService {
 
       if (!conversation) {
         throw new Error('Conversation not found');
+      }
+
+      if (conversation.status === 'ENDED') {
+        throw new Error('Conversation has ended');
       }
 
       if (!conversation.chatbot.isActive) {
@@ -118,28 +185,69 @@ class ChatService {
         },
       });
 
-      // Get chat chain
-      const chatChain = await this.getChatChain(conversation.chatbot);
+      // Generate assistant message ID upfront so RAG retrievals can be linked to it
+      const assistantMessageId = uuidv4();
 
-      // Generate response
+      // Create assistant message placeholder FIRST so RAG retrievals can reference it
+      // We'll update it with the actual response later
+      const assistantMessage = await this.prisma.message.create({
+        data: {
+          id: assistantMessageId,
+          conversationId,
+          sender: 'BOT',
+          content: '', // Placeholder - will be updated with actual response
+          metadata: {
+            model: conversation.chatbot.aiConfig?.model || 'gpt-4o-mini',
+            timestamp: new Date().toISOString(),
+            status: 'GENERATING', // Indicate message is being generated
+          },
+        },
+      });
+
+      // Get chat chain (pass assistant message ID for RAG tracking)
+      const chatChain = await this.getChatChain(conversation.chatbot, assistantMessageId);
+
+      // Generate response (pass assistant message ID for RAG/tool tracking)
       const response = await this.generateResponse(
         chatChain,
         message,
         conversation.messages,
         conversation.chatbot,
-        userMessage.id
+        assistantMessageId
       );
 
-      // Save assistant message
-      const assistantMessage = await this.prisma.message.create({
+      // Update assistant message with actual response
+      await this.prisma.message.update({
+        where: { id: assistantMessageId },
         data: {
-          id: uuidv4(),
-          conversationId,
-          sender: 'BOT',
           content: response,
           metadata: {
             model: conversation.chatbot.aiConfig?.model || 'gpt-4o-mini',
             timestamp: new Date().toISOString(),
+            status: 'COMPLETED',
+          },
+        },
+      });
+
+      // Fetch tool calls and RAG retrievals for the assistant message (audit trail)
+      const messageWithAudit = await this.prisma.message.findUnique({
+        where: { id: assistantMessage.id },
+        include: {
+          toolCalls: {
+            include: {
+              tool: {
+                select: {
+                  id: true,
+                  name: true,
+                  displayName: true,
+                  description: true,
+                },
+              },
+            },
+            orderBy: { createdAt: 'asc' },
+          },
+          ragRetrievals: {
+            orderBy: { createdAt: 'asc' },
           },
         },
       });
@@ -152,6 +260,35 @@ class ChatService {
         response,
         conversationId,
         timestamp: assistantMessage.createdAt,
+        toolCalls: messageWithAudit.toolCalls.map(tc => ({
+          id: tc.id,
+          tool: {
+            id: tc.tool.id,
+            name: tc.tool.name,
+            displayName: tc.tool.displayName,
+            description: tc.tool.description,
+          },
+          functionName: tc.functionName,
+          parameters: tc.parameters,
+          result: tc.result,
+          status: tc.status,
+          duration: tc.duration,
+          error: tc.error,
+          executedAt: tc.createdAt,
+        })),
+        ragRetrievals: messageWithAudit.ragRetrievals.map(rr => ({
+          id: rr.id,
+          query: rr.query,
+          retrievedChunks: rr.retrievedChunks,
+          totalDocumentsSearched: rr.totalDocumentsSearched,
+          totalChunksRetrieved: rr.totalChunksRetrieved,
+          averageSimilarity: rr.averageSimilarity,
+          contextLength: rr.contextLength,
+          status: rr.status,
+          duration: rr.duration,
+          error: rr.error,
+          retrievedAt: rr.createdAt,
+        })),
       };
 
     } catch (error) {
@@ -162,8 +299,10 @@ class ChatService {
 
   /**
    * Get or create chat chain for a chatbot
+   * @param {Object} chatbot - Chatbot object
+   * @param {string|null} messageId - Optional message ID for RAG tracking
    */
-  async getChatChain(chatbot) {
+  async getChatChain(chatbot, messageId = null) {
     try {
       const cacheKey = `${chatbot.id}_${chatbot.updatedAt.getTime()}`;
       
@@ -198,8 +337,8 @@ class ChatService {
       const linkedDocuments = await this.getLinkedDocuments(chatbot.id);
 
       if (linkedDocuments.length > 0) {
-        // Create RAG-enabled chat chain with tools
-        chatChain = await this.createRAGChain(chatbot, systemPrompt, chatModel, chatbotTools);
+        // Create RAG-enabled chat chain with tools (pass messageId for tracking)
+        chatChain = await this.createRAGChain(chatbot, systemPrompt, chatModel, chatbotTools, messageId);
         logger.info(`Created RAG chain for chatbot ${chatbot.id} with ${linkedDocuments.length} documents and ${chatbotTools.length} tools`);
       } else {
         // Create simple chat chain with tools
@@ -279,6 +418,14 @@ Behavior Guidelines:
       // Add current message
       chatHistory.push(['human', message]);
 
+      // Log chat history for debugging
+      logger.info('📝 Chat History passed to LLM', {
+        historyLength: chatHistory.length,
+        messageId,
+        firstMessage: chatHistory.length > 0 ? chatHistory[0] : null,
+        lastMessage: chatHistory.length > 0 ? chatHistory[chatHistory.length - 1] : null
+      });
+
       // If chatbot has tools, use LangChain function calling
       if (chatbotTools.length > 0) {
         return await this.generateResponseWithLangChainTools(chatChain, message, chatHistory, chatbotTools, chatbot, messageId);
@@ -287,6 +434,7 @@ Behavior Guidelines:
         const response = await chatChain.invoke({
           question: message,
           chat_history: chatHistory,
+          messageId: messageId, // Pass messageId for RAG tracking
         });
         return response.trim();
       }
@@ -296,6 +444,321 @@ Behavior Guidelines:
       
       // Fallback response
       return `I apologize, but I'm having trouble processing your request right now. Please try again in a moment.`;
+    }
+  }
+
+  /**
+   * Generate streaming response for widget
+   * Returns an async generator that yields tokens
+   */
+  async *streamResponse(conversationId, message, metadata = {}) {
+    try {
+      // Get conversation
+      const conversation = await this.prisma.conversation.findUnique({
+        where: { id: conversationId },
+        include: {
+          chatbot: true,
+          messages: {
+            orderBy: { createdAt: 'desc' },
+            take: 10,
+          },
+        },
+      });
+
+      if (!conversation) {
+        throw new Error('Conversation not found');
+      }
+
+      if (!conversation.chatbot.isActive) {
+        throw new Error('Chatbot is not active');
+      }
+
+      // Save user message
+      const userMessage = await this.prisma.message.create({
+        data: {
+          id: uuidv4(),
+          conversationId,
+          sender: 'USER',
+          content: message,
+          metadata: metadata || {},
+        },
+      });
+
+      // Generate assistant message ID upfront
+      const assistantMessageId = uuidv4();
+
+      // Create assistant message placeholder
+      const assistantMessage = await this.prisma.message.create({
+        data: {
+          id: assistantMessageId,
+          conversationId,
+          sender: 'BOT',
+          content: '',
+          metadata: {
+            model: conversation.chatbot.aiConfig?.model || 'gpt-4o-mini',
+            timestamp: new Date().toISOString(),
+            status: 'GENERATING',
+          },
+        },
+      });
+
+      // Get chat chain
+      const chatChain = await this.getChatChain(conversation.chatbot, assistantMessageId);
+
+      // Get chatbot tools
+      const chatbotTools = await this.getChatbotTools(conversation.chatbot.id);
+
+      // Format conversation history
+      const chatHistory = [];
+      if (conversation.messages && conversation.messages.length > 0) {
+        const recentMessages = conversation.messages
+          .slice(0, 8)
+          .reverse();
+
+        for (const msg of recentMessages) {
+          if (msg.sender === 'USER') {
+            chatHistory.push(['human', msg.content]);
+          } else if (msg.sender === 'BOT') {
+            chatHistory.push(['assistant', msg.content]);
+          }
+        }
+      }
+      chatHistory.push(['human', message]);
+
+      let fullResponse = '';
+      let toolCalls = [];
+      let ragRetrievals = [];
+
+      // Stream response based on whether tools are available
+      if (chatbotTools.length > 0) {
+        // Use LangChain tools with streaming
+        const { ChatOpenAI } = require('@langchain/openai');
+        const { createReactAgent } = require('@langchain/langgraph/prebuilt');
+        const LangChainToolAdapter = require('../../../services/langchainToolAdapter');
+
+        const langchainTools = LangChainToolAdapter.createLangChainTools(chatbotTools, assistantMessageId);
+        const model = new ChatOpenAI({
+          openAIApiKey: process.env.OPENAI_API_KEY,
+          modelName: conversation.chatbot.aiConfig?.model || 'gpt-4o-mini',
+          temperature: conversation.chatbot.aiConfig?.temperature || 0.7,
+          maxTokens: parseInt(conversation.chatbot.aiConfig?.maxTokens) || 150,
+          streaming: true,
+        });
+
+        const systemPrompt = this.buildSystemPrompt(conversation.chatbot);
+        const linkedDocuments = await this.getLinkedDocuments(conversation.chatbot.id);
+        let ragContext = '';
+
+        if (linkedDocuments.length > 0) {
+          try {
+            ragContext = await this.retrieveRelevantContext(conversation.chatbot.id, message, 4, assistantMessageId);
+          } catch (error) {
+            logger.warn('Error retrieving RAG context:', error);
+            ragContext = 'No relevant context found.';
+          }
+        }
+
+        const completeSystemPrompt = linkedDocuments.length > 0 
+          ? `${systemPrompt}\n\nContext from knowledge base:\n${ragContext}\n\nCRITICAL INSTRUCTIONS:\n- You MUST prioritize information from the above context when available\n- Use tools when you need external data or real-time information\n- Stay in character as ${conversation.chatbot.agentName || 'Assistant'}`
+          : systemPrompt;
+
+        const agentExecutor = createReactAgent({
+          llm: model,
+          tools: langchainTools,
+          stateModifier: completeSystemPrompt,
+        });
+
+        // Stream the agent execution (await to get the async iterable)
+        const stream = await agentExecutor.stream({
+          messages: [
+            ...chatHistory.map(([role, content]) => ({
+              role: role === 'human' ? 'user' : 'assistant',
+              content
+            })),
+            { role: 'user', content: message }
+          ]
+        });
+
+        // Yield tokens as they come
+        let lastContent = '';
+        let chunkCount = 0;
+        for await (const chunk of stream) {
+          chunkCount++;
+          logger.info(`🌊 Agent stream chunk #${chunkCount}`, { 
+            hasChunk: !!chunk, 
+            hasMessages: !!chunk?.messages,
+            messagesLength: chunk?.messages?.length,
+            chunkKeys: chunk ? Object.keys(chunk) : []
+          });
+          
+          // LangGraph agent stream returns state updates
+          if (chunk && chunk.messages && chunk.messages.length > 0) {
+            const lastMessage = chunk.messages[chunk.messages.length - 1];
+            logger.info(`📨 Last message in chunk`, {
+              hasContent: !!lastMessage?.content,
+              contentType: typeof lastMessage?.content,
+              contentLength: lastMessage?.content?.length || 0
+            });
+            
+            if (lastMessage && lastMessage.content && typeof lastMessage.content === 'string') {
+              // Extract new tokens (incremental content)
+              const newContent = lastMessage.content;
+              if (newContent.length > lastContent.length) {
+                const newToken = newContent.slice(lastContent.length);
+                fullResponse += newToken;
+                logger.info(`✨ Yielding token`, { tokenLength: newToken.length, fullResponseLength: fullResponse.length });
+                yield { type: 'token', content: newToken };
+                lastContent = newContent;
+              }
+            }
+          }
+        }
+        
+        logger.info(`🏁 Agent streaming completed`, { 
+          totalChunks: chunkCount, 
+          fullResponseLength: fullResponse.length 
+        });
+      } else {
+        // No tools - stream from regular chain
+        // For RAG chains, we need to use the model's streaming directly
+        const { ChatOpenAI } = require('@langchain/openai');
+        const chatModel = new ChatOpenAI({
+          openAIApiKey: process.env.OPENAI_API_KEY,
+          modelName: conversation.chatbot.aiConfig?.model || 'gpt-4o-mini',
+          temperature: conversation.chatbot.aiConfig?.temperature || 0.7,
+          maxTokens: parseInt(conversation.chatbot.aiConfig?.maxTokens) || 150,
+          streaming: true,
+        });
+
+        // Get RAG context if needed
+        const linkedDocuments = await this.getLinkedDocuments(conversation.chatbot.id);
+        let ragContext = '';
+        if (linkedDocuments.length > 0) {
+          try {
+            ragContext = await this.retrieveRelevantContext(conversation.chatbot.id, message, 4, assistantMessageId);
+          } catch (error) {
+            logger.warn('Error retrieving RAG context:', error);
+            ragContext = 'No relevant context found.';
+          }
+        }
+
+        // Format messages for streaming
+        const messages = chatHistory.map(([role, content]) => ({
+          role: role === 'human' ? 'user' : 'assistant',
+          content
+        }));
+
+        // Add system message with RAG context if available
+        const systemPrompt = this.buildSystemPrompt(conversation.chatbot);
+        if (ragContext) {
+          messages.unshift({
+            role: 'system',
+            content: `${systemPrompt}\n\nContext from knowledge base:\n${ragContext}`
+          });
+        } else {
+          messages.unshift({
+            role: 'system',
+            content: systemPrompt
+          });
+        }
+
+        // Add current user message
+        messages.push({ role: 'user', content: message });
+
+        // Stream from model
+        const stream = await chatModel.stream(messages);
+        for await (const chunk of stream) {
+          if (chunk && chunk.content) {
+            const token = chunk.content;
+            fullResponse += token;
+            yield { type: 'token', content: token };
+          }
+        }
+      }
+
+      // Update assistant message with full response
+      await this.prisma.message.update({
+        where: { id: assistantMessageId },
+        data: {
+          content: fullResponse.trim(),
+          metadata: {
+            model: conversation.chatbot.aiConfig?.model || 'gpt-4o-mini',
+            timestamp: new Date().toISOString(),
+            status: 'COMPLETED',
+          },
+        },
+      });
+
+      // Fetch tool calls and RAG retrievals
+      const messageWithAudit = await this.prisma.message.findUnique({
+        where: { id: assistantMessageId },
+        include: {
+          toolCalls: {
+            include: {
+              tool: {
+                select: {
+                  id: true,
+                  name: true,
+                  displayName: true,
+                  description: true,
+                },
+              },
+            },
+            orderBy: { createdAt: 'asc' },
+          },
+          ragRetrievals: {
+            orderBy: { createdAt: 'asc' },
+          },
+        },
+      });
+
+      toolCalls = messageWithAudit.toolCalls.map(tc => ({
+        id: tc.id,
+        tool: {
+          id: tc.tool.id,
+          name: tc.tool.name,
+          displayName: tc.tool.displayName,
+          description: tc.tool.description,
+        },
+        functionName: tc.functionName,
+        parameters: tc.parameters,
+        result: tc.result,
+        status: tc.status,
+        duration: tc.duration,
+        error: tc.error,
+        executedAt: tc.createdAt,
+      }));
+
+      ragRetrievals = messageWithAudit.ragRetrievals.map(rr => ({
+        id: rr.id,
+        query: rr.query,
+        retrievedChunks: rr.retrievedChunks,
+        totalDocumentsSearched: rr.totalDocumentsSearched,
+        totalChunksRetrieved: rr.totalChunksRetrieved,
+        averageSimilarity: rr.averageSimilarity,
+        contextLength: rr.contextLength,
+        status: rr.status,
+        duration: rr.duration,
+        error: rr.error,
+        retrievedAt: rr.createdAt,
+      }));
+
+      // Update conversation stats
+      await this.updateConversationStats(conversationId);
+
+      // Yield final metadata
+      yield { 
+        type: 'done', 
+        messageId: assistantMessageId,
+        conversationId,
+        timestamp: new Date().toISOString(),
+        toolCalls,
+        ragRetrievals,
+      };
+
+    } catch (error) {
+      logger.error('Error in streamResponse:', error);
+      yield { type: 'error', error: error.message };
     }
   }
 
@@ -401,6 +864,7 @@ CRITICAL INSTRUCTIONS:
       const response = await chatChain.invoke({
         question: message,
         chat_history: chatHistory,
+        messageId: messageId, // Pass messageId for RAG tracking
       });
       return response.trim();
     }
@@ -513,6 +977,11 @@ CRITICAL INSTRUCTIONS:
             retrievedAt: rr.createdAt,
           })),
         })),
+        // Conversation metadata
+        status: conversation.status, // ACTIVE or ENDED
+        startedAt: conversation.startedAt,
+        endedAt: conversation.endedAt,
+        duration: conversation.duration, // in seconds
         stats: {
           messageCount: conversation.messages.length,
           createdAt: conversation.createdAt,
@@ -529,25 +998,115 @@ CRITICAL INSTRUCTIONS:
   }
 
   /**
-   * End conversation
+   * End conversation and calculate duration
    */
   async endConversation(conversationId) {
     try {
+      // Get conversation to calculate duration
+      const conversation = await this.prisma.conversation.findUnique({
+        where: { id: conversationId },
+        select: { startedAt: true, status: true },
+      });
+
+      if (!conversation) {
+        throw new Error('Conversation not found');
+      }
+
+      // Don't re-end already ended conversations
+      if (conversation.status === 'ENDED') {
+        return {
+          success: true,
+          message: 'Conversation already ended',
+          alreadyEnded: true,
+        };
+      }
+
+      const endedAt = new Date();
+      const durationMs = endedAt.getTime() - conversation.startedAt.getTime();
+      const durationSeconds = Math.floor(durationMs / 1000);
+
       await this.prisma.conversation.update({
         where: { id: conversationId },
         data: {
           status: 'ENDED',
-          endedAt: new Date(),
+          endedAt,
+          duration: durationSeconds,
         },
       });
+
+      logger.info(`Conversation ${conversationId} ended. Duration: ${durationSeconds}s`);
 
       return {
         success: true,
         message: 'Conversation ended successfully',
+        endedAt,
+        duration: durationSeconds,
       };
 
     } catch (error) {
       logger.error('Error ending conversation:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Auto-end stale conversations (inactive for > 30 minutes)
+   * @param {number} inactivityMinutes - Minutes of inactivity before auto-ending (default: 30)
+   * @returns {Object} - { endedCount, conversationIds }
+   */
+  async endStaleConversations(inactivityMinutes = 30) {
+    try {
+      const cutoffTime = new Date(Date.now() - inactivityMinutes * 60 * 1000);
+
+      // Find ACTIVE conversations that haven't been updated since cutoff
+      const staleConversations = await this.prisma.conversation.findMany({
+        where: {
+          status: 'ACTIVE',
+          updatedAt: {
+            lt: cutoffTime,
+          },
+        },
+        select: {
+          id: true,
+          startedAt: true,
+          updatedAt: true,
+        },
+      });
+
+      if (staleConversations.length === 0) {
+        return {
+          endedCount: 0,
+          conversationIds: [],
+        };
+      }
+
+      // End each stale conversation
+      const conversationIds = [];
+      for (const conv of staleConversations) {
+        const durationMs = conv.updatedAt.getTime() - conv.startedAt.getTime();
+        const durationSeconds = Math.floor(durationMs / 1000);
+
+        await this.prisma.conversation.update({
+          where: { id: conv.id },
+          data: {
+            status: 'ENDED',
+            endedAt: conv.updatedAt, // Use last activity time as end time
+            duration: durationSeconds,
+          },
+        });
+
+        conversationIds.push(conv.id);
+      }
+
+      logger.info(`Auto-ended ${staleConversations.length} stale conversations (inactive > ${inactivityMinutes} min)`);
+
+      return {
+        endedCount: staleConversations.length,
+        conversationIds,
+      };
+
+    } catch (error) {
+      logger.error('Error ending stale conversations:', error);
       throw error;
     }
   }
@@ -617,8 +1176,13 @@ CRITICAL INSTRUCTIONS:
 
   /**
    * Create RAG chain for chatbot with knowledge base
+   * @param {Object} chatbot - Chatbot object
+   * @param {string} systemPrompt - System prompt
+   * @param {Object} chatModel - LangChain chat model
+   * @param {Array} chatbotTools - Array of chatbot tools
+   * @param {string|null} messageId - Optional message ID for RAG tracking
    */
-  async createRAGChain(chatbot, systemPrompt, chatModel, chatbotTools = []) {
+  async createRAGChain(chatbot, systemPrompt, chatModel, chatbotTools = [], messageId = null) {
     const { ChatPromptTemplate, MessagesPlaceholder } = require('@langchain/core/prompts');
     const { RunnableSequence, RunnablePassthrough } = require('@langchain/core/runnables');
     const { StringOutputParser } = require('@langchain/core/output_parsers');
@@ -643,12 +1207,15 @@ CRITICAL INSTRUCTIONS:
     ]);
 
     // Create the RAG chain
+    // Note: messageId will be passed through input at runtime, not captured here
     const ragChain = RunnableSequence.from([
       {
         context: async (input) => {
           try {
-            // Get relevant documents from knowledge base
-            const context = await this.retrieveRelevantContext(chatbot.id, input.question);
+            // Get messageId from input if provided, otherwise use null
+            const currentMessageId = input.messageId || messageId || null;
+            // Get relevant documents from knowledge base (pass messageId for tracking)
+            const context = await this.retrieveRelevantContext(chatbot.id, input.question, 4, currentMessageId);
             return context;
           } catch (error) {
             logger.warn('Error retrieving context:', error);
@@ -657,6 +1224,7 @@ CRITICAL INSTRUCTIONS:
         },
         question: new RunnablePassthrough(),
         chat_history: (input) => input.chat_history || [],
+        messageId: (input) => input.messageId || null, // Pass messageId through
       },
       ragPromptTemplate,
       chatModel,

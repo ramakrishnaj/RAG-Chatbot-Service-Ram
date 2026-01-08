@@ -83,7 +83,7 @@ class ChatController {
       logger.info(`Message processed for conversation ${conversationId}`);
 
       return res.status(HTTP_STATUS.OK).json(
-        createApiResponse(result, 'Message processed successfully')
+        createApiResponse(true, 'Message processed successfully', result)
       );
 
     } catch (error) {
