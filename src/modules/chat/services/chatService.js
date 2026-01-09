@@ -584,31 +584,28 @@ Behavior Guidelines:
         let chunkCount = 0;
         for await (const chunk of stream) {
           chunkCount++;
-          logger.info(`🌊 Agent stream chunk #${chunkCount}`, { 
-            hasChunk: !!chunk, 
-            hasMessages: !!chunk?.messages,
-            messagesLength: chunk?.messages?.length,
-            chunkKeys: chunk ? Object.keys(chunk) : []
-          });
           
-          // LangGraph agent stream returns state updates
-          if (chunk && chunk.messages && chunk.messages.length > 0) {
-            const lastMessage = chunk.messages[chunk.messages.length - 1];
-            logger.info(`📨 Last message in chunk`, {
-              hasContent: !!lastMessage?.content,
-              contentType: typeof lastMessage?.content,
-              contentLength: lastMessage?.content?.length || 0
-            });
+          // LangGraph returns chunks with structure: { agent: { messages: [...] } }
+          const messages = chunk?.agent?.messages || chunk?.messages;
+          
+          if (messages && messages.length > 0) {
+            const lastMessage = messages[messages.length - 1];
             
-            if (lastMessage && lastMessage.content && typeof lastMessage.content === 'string') {
-              // Extract new tokens (incremental content)
-              const newContent = lastMessage.content;
-              if (newContent.length > lastContent.length) {
-                const newToken = newContent.slice(lastContent.length);
-                fullResponse += newToken;
-                logger.info(`✨ Yielding token`, { tokenLength: newToken.length, fullResponseLength: fullResponse.length });
-                yield { type: 'token', content: newToken };
-                lastContent = newContent;
+            // Extract content from LangChain message structure
+            // LangChain messages have content in kwargs.content
+            const content = lastMessage?.kwargs?.content || lastMessage?.content;
+            
+            if (content && typeof content === 'string') {
+              // For LangGraph agent, we get the full response in one chunk (not streaming tokens)
+              // So we need to yield it all at once or character by character
+              if (content !== lastContent) {
+                // Yield the new content incrementally
+                const newToken = content.slice(lastContent.length);
+                if (newToken) {
+                  fullResponse = content;
+                  yield { type: 'token', content: newToken };
+                  lastContent = content;
+                }
               }
             }
           }
