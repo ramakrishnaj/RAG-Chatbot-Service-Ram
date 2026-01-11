@@ -284,6 +284,34 @@ class ChatbotMicroservice {
     // Rate limiting (applied to API routes only)
     this.app.use('/api', rateLimiter);
 
+    // **RENDER 502 FIX: Increase request/response timeouts**
+    // Render's max timeout is 100s (paid) or 30s (free)
+    // Set to 95s to be safe
+    this.app.use((req, res, next) => {
+      req.setTimeout(95000, () => {
+        logger.warn('Request timeout', { 
+          url: req.originalUrl, 
+          method: req.method 
+        });
+        if (!res.headersSent) {
+          res.status(504).json({
+            success: false,
+            message: 'Request timeout - please try again',
+            code: 'REQUEST_TIMEOUT'
+          });
+        }
+      });
+      
+      res.setTimeout(95000, () => {
+        logger.warn('Response timeout', { 
+          url: req.originalUrl, 
+          method: req.method 
+        });
+      });
+      
+      next();
+    });
+
     // Static files for widget assets
     // Serve widget files from public/widget directory
     // Add CORS headers for widget script to allow cross-origin embedding
@@ -594,6 +622,10 @@ class ChatbotMicroservice {
    */
   async healthCheck(req, res) {
     try {
+      // **RENDER 502 FIX: Simplified health check for faster response**
+      // Use ?detailed=true query param for full health check
+      const isDetailed = req.query.detailed === 'true';
+
       const health = {
         status: 'healthy',
         timestamp: new Date().toISOString(),
@@ -610,35 +642,37 @@ class ChatbotMicroservice {
         },
       };
 
-      // Add detailed service information
-      if (prismaManager.isHealthy()) {
-        const dbStats = await prismaManager.getStats();
-        health.services.databaseStats = dbStats;
-      }
+      // Only add detailed service information if requested (slower)
+      if (isDetailed) {
+        if (prismaManager.isHealthy()) {
+          const dbStats = await prismaManager.getStats();
+          health.services.databaseStats = dbStats;
+        }
 
-      if (redisManager.isHealthy()) {
-        const redisStats = await redisManager.getStats();
-        health.services.redisStats = redisStats;
-      }
+        if (redisManager.isHealthy()) {
+          const redisStats = await redisManager.getStats();
+          health.services.redisStats = redisStats;
+        }
 
-      if (langchainManager.isInitialized) {
-        const langchainHealth = await langchainManager.healthCheck();
-        health.services.langchainStats = langchainHealth;
-      }
+        if (langchainManager.isInitialized) {
+          const langchainHealth = await langchainManager.healthCheck();
+          health.services.langchainStats = langchainHealth;
+        }
 
-      if (supabaseManager.isInitialized) {
-        const supabaseHealth = await supabaseManager.healthCheck();
-        health.services.supabaseStats = supabaseHealth;
-      }
+        if (supabaseManager.isInitialized) {
+          const supabaseHealth = await supabaseManager.healthCheck();
+          health.services.supabaseStats = supabaseHealth;
+        }
 
-      if (queueManager.isInitialized) {
-        const queueHealth = await queueManager.healthCheck();
-        health.services.queueStats = queueHealth;
-      }
+        if (queueManager.isInitialized) {
+          const queueHealth = await queueManager.healthCheck();
+          health.services.queueStats = queueHealth;
+        }
 
-      if (documentWorker.isRunning) {
-        const workerStatus = await documentWorker.getStatus();
-        health.services.workerStats = workerStatus;
+        if (documentWorker.isRunning) {
+          const workerStatus = await documentWorker.getStatus();
+          health.services.workerStats = workerStatus;
+        }
       }
 
       // Determine overall health status

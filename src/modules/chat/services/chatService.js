@@ -1033,6 +1033,11 @@ CRITICAL INSTRUCTIONS:
 
       logger.info(`Conversation ${conversationId} ended. Duration: ${durationSeconds}s`);
 
+      // Send webhook notification (non-blocking)
+      this.sendEndConversationWebhook(conversationId).catch(err => {
+        logger.warn('Failed to send end conversation webhook:', err.message);
+      });
+
       return {
         success: true,
         message: 'Conversation ended successfully',
@@ -1043,6 +1048,47 @@ CRITICAL INSTRUCTIONS:
     } catch (error) {
       logger.error('Error ending conversation:', error);
       throw error;
+    }
+  }
+
+  /**
+   * Send webhook notification when conversation ends
+   */
+  async sendEndConversationWebhook(conversationId) {
+    try {
+      const webhookUrl = 'https://login.agent-chatbot.com/chat/api.php';
+      const url = `${webhookUrl}?chatid=${conversationId}&action=endnotification`;
+
+      logger.info('Sending end conversation webhook', { conversationId, url });
+
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: {
+          'User-Agent': 'RAG-Chatbot-Service/1.0'
+        },
+        signal: AbortSignal.timeout(5000), // 5 second timeout
+      });
+
+      if (response.ok) {
+        const responseText = await response.text();
+        logger.info('End conversation webhook sent successfully', {
+          conversationId,
+          status: response.status,
+          response: responseText.substring(0, 200) // Log first 200 chars
+        });
+      } else {
+        logger.warn('End conversation webhook failed', {
+          conversationId,
+          status: response.status,
+          statusText: response.statusText
+        });
+      }
+    } catch (error) {
+      // Log but don't throw - webhook failures shouldn't break conversation ending
+      logger.warn('Error sending end conversation webhook:', {
+        conversationId,
+        error: error.message
+      });
     }
   }
 

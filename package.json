@@ -5,8 +5,8 @@
   "main": "src/app.js",
   "type": "commonjs",
   "scripts": {
-    "start": "node src/app.js",
-    "worker": "node src/workers/worker.js",
+    "start": "node --max-old-space-size=1024 src/app.js",
+    "worker": "node --max-old-space-size=512 src/workers/worker.js",
     "dev": "nodemon src/app.js",
     "test": "jest",
     "test:watch": "jest --watch",

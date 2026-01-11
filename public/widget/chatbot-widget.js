@@ -534,9 +534,23 @@
 
     // Bind event listeners
     bindEvents() {
+      console.log('[WIDGET] Binding events...');
+      console.log('[WIDGET] Close button element:', this.elements.closeBtn);
+      
       // Toggle chat
       this.elements.icon.addEventListener('click', () => this.toggleChat());
-      this.elements.closeBtn.addEventListener('click', () => this.closeChat());
+      
+      // Close button
+      if (this.elements.closeBtn) {
+        this.elements.closeBtn.addEventListener('click', () => {
+          console.log('[WIDGET] Close button clicked!');
+          this.closeChat().catch(err => {
+            console.error('[WIDGET] Error in closeChat:', err);
+          });
+        });
+      } else {
+        console.error('[WIDGET] Close button element not found!');
+      }
 
       // Form submission
       this.elements.form.addEventListener('submit', (e) => this.handleSubmit(e));
@@ -562,30 +576,118 @@
       // Reset inactivity timer on user activity
       this.elements.input.addEventListener('focus', () => this.resetInactivityTimer());
       this.elements.input.addEventListener('input', () => this.resetInactivityTimer());
+
+      // End conversation when page is closed/refreshed
+      window.addEventListener('beforeunload', () => {
+        console.log('[WIDGET] Page unloading, ending conversation...');
+        // Use sendBeacon for reliable delivery during page unload
+        if (this.conversationId) {
+          const endpointUrl = `${config.apiBaseUrl}/api/v1/widget/${CHATBOT_ID}/chat/${this.conversationId}/end`;
+          const data = JSON.stringify({
+            sessionId: SESSION_ID,
+            reason: 'page_unload'
+          });
+          
+          // sendBeacon is more reliable than fetch during unload
+          if (navigator.sendBeacon) {
+            const blob = new Blob([data], { type: 'application/json' });
+            navigator.sendBeacon(endpointUrl, blob);
+            console.log('[WIDGET] Sent beacon to end conversation');
+          } else {
+            // Fallback for browsers that don't support sendBeacon
+            fetch(endpointUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: data,
+              keepalive: true // Keep request alive during page unload
+            });
+          }
+          
+          // Clear local data
+          sessionStorage.removeItem(`chatbot_${CHATBOT_ID}_conversationId`);
+        }
+      });
     }
 
     // Toggle chat visibility
-    toggleChat() {
+    async toggleChat() {
       if (this.isOpen) {
-        this.closeChat();
+        await this.closeChat();
       } else {
-        this.openChat();
+        await this.openChat();
       }
     }
 
     // Open chat
-    openChat() {
+    async openChat() {
       this.elements.container.classList.add('show');
       this.elements.input.focus();
       this.isOpen = true;
       this.resetInactivityTimer();
+      
+      // If no conversation exists, start a new one
+      if (!this.conversationId) {
+        // Clear any existing messages
+        this.elements.messages.innerHTML = '';
+        
+        // Initialize a new chat session
+        await this.initializeChat();
+      }
     }
 
     // Close chat
-    closeChat() {
+    async closeChat() {
+      console.log('[WIDGET] closeChat() called, conversationId:', this.conversationId);
+      
       this.elements.container.classList.remove('show');
       this.isOpen = false;
       this.clearInactivityTimer();
+      
+      // End the current conversation when closing the widget
+      await this.endCurrentConversation();
+    }
+
+    // End the current conversation (separated for reusability)
+    async endCurrentConversation() {
+      if (!this.conversationId) {
+        console.log('[WIDGET] No conversation to end');
+        return;
+      }
+
+      const conversationIdToEnd = this.conversationId;
+      console.log('[WIDGET] Ending conversation:', conversationIdToEnd);
+
+      try {
+        const response = await fetch(`${config.apiBaseUrl}/api/v1/widget/${CHATBOT_ID}/chat/${conversationIdToEnd}/end`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            sessionId: SESSION_ID,
+            reason: 'user_closed_widget'
+          }),
+        });
+
+        console.log('[WIDGET] End conversation response status:', response.status);
+
+        if (response.ok) {
+          const data = await response.json();
+          console.log('[WIDGET] Conversation ended successfully:', data);
+        } else {
+          console.warn('[WIDGET] Failed to end conversation, status:', response.status);
+        }
+        
+        // Clear conversation data regardless of response
+        this.conversationId = null;
+        sessionStorage.removeItem(`chatbot_${CHATBOT_ID}_conversationId`);
+        
+      } catch (error) {
+        console.error('[WIDGET] Error ending conversation:', error);
+        // Still clear the conversation data even if the request fails
+        this.conversationId = null;
+        sessionStorage.removeItem(`chatbot_${CHATBOT_ID}_conversationId`);
+      }
     }
 
     // Handle form submission

@@ -163,7 +163,7 @@ const widgetRateLimiter = createRateLimiter({
 const slowDownMiddleware = slowDown({
   windowMs: 15 * 60 * 1000, // 15 minutes
   delayAfter: 50, // Allow 50 requests per windowMs without delay
-  delayMs: 500, // Add 500ms delay per request after delayAfter
+  delayMs: () => 500, // Add 500ms delay per request after delayAfter (updated for v2)
   maxDelayMs: 20000, // Maximum delay of 20 seconds
   
   keyGenerator: (req) => {
@@ -171,13 +171,19 @@ const slowDownMiddleware = slowDown({
     return apiKey || req.ip;
   },
   
-  onLimitReached: (req, res, options) => {
+  // Removed deprecated onLimitReached - use handler instead if needed
+  handler: (req, res, next, options) => {
     logger.logSecurity('SLOW_DOWN_TRIGGERED', {
       key: options.keyGenerator(req),
       ip: req.ip,
       method: req.method,
       url: req.originalUrl,
     });
+    next();
+  },
+  
+  validate: {
+    delayMs: false, // Disable deprecation warning
   },
 });
 
