@@ -999,10 +999,14 @@ CRITICAL INSTRUCTIONS:
    */
   async endConversation(conversationId) {
     try {
-      // Get conversation to calculate duration
+      // Get conversation to calculate duration and get chatbotId
       const conversation = await this.prisma.conversation.findUnique({
         where: { id: conversationId },
-        select: { startedAt: true, status: true },
+        select: { 
+          startedAt: true, 
+          status: true,
+          chatbotId: true  // Need chatbotId for webhook
+        },
       });
 
       if (!conversation) {
@@ -1034,7 +1038,7 @@ CRITICAL INSTRUCTIONS:
       logger.info(`Conversation ${conversationId} ended. Duration: ${durationSeconds}s`);
 
       // Send webhook notification (non-blocking)
-      this.sendEndConversationWebhook(conversationId).catch(err => {
+      this.sendEndConversationWebhook(conversation.chatbotId, conversationId).catch(err => {
         logger.warn('Failed to send end conversation webhook:', err.message);
       });
 
@@ -1053,13 +1057,15 @@ CRITICAL INSTRUCTIONS:
 
   /**
    * Send webhook notification when conversation ends
+   * @param {string} chatbotId - The chatbot ID
+   * @param {string} conversationId - The conversation ID
    */
-  async sendEndConversationWebhook(conversationId) {
+  async sendEndConversationWebhook(chatbotId, conversationId) {
     try {
       const webhookUrl = 'https://login.agent-chatbot.com/chat/api.php';
-      const url = `${webhookUrl}?chatid=${conversationId}&action=endnotification`;
+      const url = `${webhookUrl}?chatid=${chatbotId}&conversationId=${conversationId}&action=endnotification`;
 
-      logger.info('Sending end conversation webhook', { conversationId, url });
+      logger.info('Sending end conversation webhook', { chatbotId, conversationId, url });
 
       const response = await fetch(url, {
         method: 'GET',
@@ -1072,12 +1078,14 @@ CRITICAL INSTRUCTIONS:
       if (response.ok) {
         const responseText = await response.text();
         logger.info('End conversation webhook sent successfully', {
+          chatbotId,
           conversationId,
           status: response.status,
           response: responseText.substring(0, 200) // Log first 200 chars
         });
       } else {
         logger.warn('End conversation webhook failed', {
+          chatbotId,
           conversationId,
           status: response.status,
           statusText: response.statusText
@@ -1086,6 +1094,7 @@ CRITICAL INSTRUCTIONS:
     } catch (error) {
       // Log but don't throw - webhook failures shouldn't break conversation ending
       logger.warn('Error sending end conversation webhook:', {
+        chatbotId,
         conversationId,
         error: error.message
       });
