@@ -323,8 +323,8 @@ class ChatbotService {
       if (inactivityTimeout !== undefined || timezone !== undefined) {
         data.settings = {
           ...existingChatbot.settings,
-          ...(inactivityTimeout && { inactivityTimeout }),
-          ...(timezone && { timezone }),
+          ...(inactivityTimeout !== undefined && { inactivityTimeout }),
+          ...(timezone !== undefined && { timezone }),
         };
       }
 

@@ -62,9 +62,12 @@ class ChatbotController {
    *                 example: "#0056b3"
    *               inactivityTimeout:
    *                 type: number
-   *                 minimum: 5
+   *                 minimum: 0
    *                 maximum: 180
-   *                 description: Inactivity Timeout (minutes)
+   *                 description: |
+   *                   Auto-end conversation after this many minutes of inactivity.
+   *                   Set to 0 to disable auto-end for this chatbot.
+   *                   Default: 30 minutes. Recommended: 15-60 minutes.
    *                 example: 30
    *               timezone:
    *                 type: string
@@ -247,6 +250,62 @@ class ChatbotController {
    *         schema:
    *           type: string
    *         description: Chatbot ID
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             properties:
+   *               title:
+   *                 type: string
+   *                 minLength: 1
+   *                 maxLength: 100
+   *                 description: Chatbot Widget Title
+   *               agentName:
+   *                 type: string
+   *                 minLength: 1
+   *                 maxLength: 50
+   *                 description: Chatbot Agent Name
+   *               welcomeMessage:
+   *                 type: string
+   *                 minLength: 1
+   *                 maxLength: 500
+   *                 description: Chatbot Initial Welcome Message
+   *               placeholderText:
+   *                 type: string
+   *                 maxLength: 100
+   *                 description: Visitor's Field Placeholder
+   *               primaryColor:
+   *                 type: string
+   *                 pattern: "^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$"
+   *                 description: Primary Color
+   *               primaryColorHover:
+   *                 type: string
+   *                 pattern: "^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$"
+   *                 description: Primary Color Hover
+   *               inactivityTimeout:
+   *                 type: number
+   *                 minimum: 0
+   *                 maximum: 180
+   *                 description: |
+   *                   Auto-end conversation after this many minutes of inactivity.
+   *                   Set to 0 to disable auto-end for this chatbot.
+   *                   Default: 30 minutes. Recommended: 15-60 minutes.
+   *               timezone:
+   *                 type: string
+   *                 description: Time Zone
+   *               systemPrompt:
+   *                 type: string
+   *                 maxLength: 50000
+   *                 description: The AI system prompt
+   *     responses:
+   *       200:
+   *         description: Chatbot updated successfully
+   *       404:
+   *         description: Chatbot not found
+   *       401:
+   *         description: Unauthorized
    */
   async updateChatbot(req, res) {
     try {
@@ -329,13 +388,23 @@ class ChatbotController {
    *                 type: string
    *               primaryColorHover:
    *                 type: string
+   *                 pattern: "^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$"
+   *                 description: Primary Color Hover
    *               inactivityTimeout:
-   *                 type: integer
+   *                 type: number
+   *                 minimum: 0
+   *                 maximum: 180
+   *                 description: |
+   *                   Auto-end conversation after this many minutes of inactivity.
+   *                   Set to 0 to disable auto-end for this chatbot.
+   *                   Default: 30 minutes. Recommended: 15-60 minutes.
    *               timezone:
    *                 type: string
+   *                 description: Time Zone
    *               systemPrompt:
    *                 type: string
    *                 maxLength: 50000
+   *                 description: The AI system prompt
    *     responses:
    *       200:
    *         description: Chatbot partially updated successfully

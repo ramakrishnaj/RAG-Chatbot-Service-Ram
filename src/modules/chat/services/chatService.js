@@ -996,14 +996,17 @@ CRITICAL INSTRUCTIONS:
 
   /**
    * End conversation and calculate duration
+   * @param {string} conversationId - The conversation ID
+   * @param {string} reason - Reason for ending (manual, timeout, user_closed_widget, page_unload, etc.)
    */
-  async endConversation(conversationId) {
+  async endConversation(conversationId, reason = 'manual') {
     try {
       // Get conversation to calculate duration and get chatbotId
       const conversation = await this.prisma.conversation.findUnique({
         where: { id: conversationId },
         select: { 
           startedAt: true, 
+          updatedAt: true,  // For accurate duration on timeout
           status: true,
           chatbotId: true  // Need chatbotId for webhook
         },
@@ -1014,28 +1017,50 @@ CRITICAL INSTRUCTIONS:
       }
 
       // Don't re-end already ended conversations
-      if (conversation.status === 'ENDED') {
+      if (conversation.status === 'ENDED' || conversation.status === 'ABANDONED') {
         return {
           success: true,
           message: 'Conversation already ended',
           alreadyEnded: true,
+          status: conversation.status,
         };
       }
 
       const endedAt = new Date();
-      const durationMs = endedAt.getTime() - conversation.startedAt.getTime();
+      
+      // For timeout-based endings, use updatedAt (last activity) for duration
+      // For user-initiated endings, use current time
+      const durationStartTime = (reason === 'timeout' || reason === 'auto_end' || reason === 'inactivity') 
+        ? conversation.updatedAt 
+        : endedAt;
+      const durationMs = durationStartTime.getTime() - conversation.startedAt.getTime();
       const durationSeconds = Math.floor(durationMs / 1000);
+
+      // Determine status based on reason
+      let status = 'ENDED';
+      if (reason === 'timeout' || reason === 'auto_end' || reason === 'inactivity') {
+        status = 'ABANDONED';
+      }
 
       await this.prisma.conversation.update({
         where: { id: conversationId },
         data: {
-          status: 'ENDED',
+          status,
           endedAt,
           duration: durationSeconds,
+          customFields: {
+            endReason: reason,
+            endedBy: (reason === 'timeout' || reason === 'auto_end' || reason === 'inactivity') ? 'system' : 'user',
+            endedAt: endedAt.toISOString(),
+          },
         },
       });
 
-      logger.info(`Conversation ${conversationId} ended. Duration: ${durationSeconds}s`);
+      logger.info(`Conversation ${conversationId} ended`, {
+        reason,
+        status,
+        duration: `${durationSeconds}s`,
+      });
 
       // Send webhook notification (non-blocking)
       this.sendEndConversationWebhook(conversation.chatbotId, conversationId).catch(err => {
@@ -1047,6 +1072,8 @@ CRITICAL INSTRUCTIONS:
         message: 'Conversation ended successfully',
         endedAt,
         duration: durationSeconds,
+        reason,
+        status,
       };
 
     } catch (error) {
@@ -1065,7 +1092,11 @@ CRITICAL INSTRUCTIONS:
       const webhookUrl = 'https://login.agent-chatbot.com/chat/api.php';
       const url = `${webhookUrl}?chatid=${chatbotId}&conversationId=${conversationId}&action=endnotification`;
 
-      logger.info('Sending end conversation webhook', { chatbotId, conversationId, url });
+      logger.info('Sending end conversation webhook', { 
+        chatbotId, 
+        conversationId,
+        url 
+      });
 
       const response = await fetch(url, {
         method: 'GET',
@@ -1159,6 +1190,157 @@ CRITICAL INSTRUCTIONS:
 
     } catch (error) {
       logger.error('Error ending stale conversations:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Auto-end stale conversations based on each chatbot's individual timeout setting
+   * This respects per-chatbot inactivityTimeout configuration
+   * @returns {Object} - { totalChecked, staleFound, endedCount, failedCount, conversationIds, duration }
+   */
+  async autoEndStaleConversations() {
+    const startTime = Date.now();
+    
+    try {
+      logger.info('🧹 Running auto-end stale conversations check...');
+
+      // Find all ACTIVE conversations with their chatbot settings
+      const activeConversations = await this.prisma.conversation.findMany({
+        where: {
+          status: 'ACTIVE',
+        },
+        select: {
+          id: true,
+          chatbotId: true,
+          startedAt: true,
+          updatedAt: true,
+          chatbot: {
+            select: {
+              settings: true,
+            },
+          },
+        },
+      });
+
+      if (activeConversations.length === 0) {
+        logger.info('No active conversations to check');
+        return {
+          totalChecked: 0,
+          staleFound: 0,
+          endedCount: 0,
+          failedCount: 0,
+          conversationIds: [],
+          duration: Date.now() - startTime,
+        };
+      }
+
+      logger.info(`Checking ${activeConversations.length} active conversations for staleness`);
+
+      const staleConversations = [];
+      const now = new Date();
+
+      // Check each conversation against its chatbot's timeout
+      for (const conv of activeConversations) {
+        try {
+          // Get timeout from chatbot settings (default: 30 minutes)
+          const settings = conv.chatbot.settings || {};
+          const timeoutMinutes = settings.inactivityTimeout !== undefined 
+            ? settings.inactivityTimeout 
+            : 30;
+          
+          // If timeout is 0, skip this conversation (never auto-end)
+          if (timeoutMinutes === 0) {
+            continue;
+          }
+          
+          // Calculate inactivity duration
+          const inactivityMs = now.getTime() - conv.updatedAt.getTime();
+          const inactivityMinutes = inactivityMs / (1000 * 60);
+
+          // Check if conversation is stale
+          if (inactivityMinutes >= timeoutMinutes) {
+            staleConversations.push({
+              conversationId: conv.id,
+              chatbotId: conv.chatbotId,
+              inactivityMinutes: Math.floor(inactivityMinutes),
+              timeoutMinutes: timeoutMinutes,
+              lastActivity: conv.updatedAt,
+            });
+          }
+        } catch (convError) {
+          logger.warn('Error checking conversation for staleness', {
+            conversationId: conv.id,
+            error: convError.message,
+          });
+        }
+      }
+
+      if (staleConversations.length === 0) {
+        logger.info(`No stale conversations found (checked ${activeConversations.length} conversations)`);
+        return {
+          totalChecked: activeConversations.length,
+          staleFound: 0,
+          endedCount: 0,
+          failedCount: 0,
+          conversationIds: [],
+          duration: Date.now() - startTime,
+        };
+      }
+
+      logger.info(`Found ${staleConversations.length} stale conversations to end`);
+
+      // End each stale conversation
+      const endedConversationIds = [];
+      let successCount = 0;
+      let failCount = 0;
+
+      for (const staleConv of staleConversations) {
+        try {
+          logger.info('Auto-ending stale conversation', {
+            conversationId: staleConv.conversationId,
+            chatbotId: staleConv.chatbotId,
+            inactivityMinutes: staleConv.inactivityMinutes,
+            timeoutMinutes: staleConv.timeoutMinutes,
+            lastActivity: staleConv.lastActivity,
+          });
+
+          // End the conversation with reason 'timeout'
+          await this.endConversation(staleConv.conversationId, 'timeout');
+          
+          endedConversationIds.push(staleConv.conversationId);
+          successCount++;
+
+        } catch (error) {
+          logger.error('Failed to auto-end conversation', {
+            conversationId: staleConv.conversationId,
+            error: error.message,
+          });
+          failCount++;
+        }
+      }
+
+      const duration = Date.now() - startTime;
+
+      logger.info('✅ Auto-end stale conversations completed', {
+        totalChecked: activeConversations.length,
+        staleFound: staleConversations.length,
+        successCount,
+        failCount,
+        duration: `${duration}ms`,
+      });
+
+      return {
+        totalChecked: activeConversations.length,
+        staleFound: staleConversations.length,
+        endedCount: successCount,
+        failedCount: failCount,
+        conversationIds: endedConversationIds,
+        duration,
+      };
+
+    } catch (error) {
+      logger.error('Error in autoEndStaleConversations:', error);
       throw error;
     }
   }

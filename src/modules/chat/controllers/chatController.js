@@ -157,6 +157,7 @@ class ChatController {
   async endConversation(req, res) {
     try {
       const { conversationId } = req.params;
+      const { reason } = req.body || {};
 
       if (!conversationId) {
         return res.status(HTTP_STATUS.BAD_REQUEST).json(
@@ -164,9 +165,10 @@ class ChatController {
         );
       }
 
-      const result = await chatService.endConversation(conversationId);
+      // Pass reason to chatService (defaults to 'manual' if not provided)
+      const result = await chatService.endConversation(conversationId, reason || 'manual');
 
-      logger.info(`Conversation ${conversationId} ended`);
+      logger.info(`Conversation ${conversationId} ended`, { reason: reason || 'manual' });
 
       return res.status(HTTP_STATUS.OK).json(
         createApiResponse(result, 'Conversation ended successfully')

@@ -19,6 +19,7 @@ const langchainManager = require('./config/langchain');
 const supabaseManager = require('./config/supabase');
 const queueManager = require('./config/queue');
 const documentWorker = require('./workers/documentWorker');
+const conversationCleanupWorker = require('./workers/conversationCleanupWorker');
 const { swaggerSpec, swaggerUi, swaggerUiOptions } = require('./config/swagger');
 const logger = require('./utils/logger');
 const { HTTP_STATUS, MESSAGES } = require('./utils/constants');
@@ -210,11 +211,18 @@ class ChatbotMicroservice {
    */
   async startWorkers() {
     try {
+      // Start document processing worker
       await documentWorker.start();
-      logger.info('✅ Background workers started successfully');
+      logger.info('✅ Document worker started');
+      
+      // Start conversation cleanup worker
+      conversationCleanupWorker.start();
+      logger.info('✅ Conversation cleanup worker started');
+      
+      logger.info('✅ All background workers started successfully');
     } catch (error) {
       logger.warn('⚠️  Worker initialization failed:', error.message);
-      logger.warn('⚠️  Continuing without workers - documents will not be processed');
+      logger.warn('⚠️  Continuing without workers - some background processing may be unavailable');
       // Don't throw error - continue without background processing
     }
   }
@@ -638,7 +646,10 @@ class ChatbotMicroservice {
           langchain: langchainManager.isInitialized,
           supabase: supabaseManager.isInitialized,
           queues: queueManager.isInitialized,
-          workers: documentWorker.isRunning,
+          workers: {
+            document: documentWorker.isRunning,
+            conversationCleanup: conversationCleanupWorker.isRunning,
+          },
         },
       };
 
@@ -669,9 +680,18 @@ class ChatbotMicroservice {
           health.services.queueStats = queueHealth;
         }
 
-        if (documentWorker.isRunning) {
-          const workerStatus = await documentWorker.getStatus();
-          health.services.workerStats = workerStatus;
+        if (documentWorker.isRunning || conversationCleanupWorker.isRunning) {
+          health.services.workerStats = {};
+          
+          if (documentWorker.isRunning) {
+            const documentWorkerStatus = await documentWorker.getStatus();
+            health.services.workerStats.document = documentWorkerStatus;
+          }
+          
+          if (conversationCleanupWorker.isRunning) {
+            const cleanupWorkerStatus = conversationCleanupWorker.getStatus();
+            health.services.workerStats.conversationCleanup = cleanupWorkerStatus;
+          }
         }
       }
 
@@ -822,8 +842,15 @@ class ChatbotMicroservice {
         // Stop background workers
         if (documentWorker.isRunning) {
           await documentWorker.stop();
-          logger.info('✅ Background workers stopped');
+          logger.info('✅ Document worker stopped');
         }
+        
+        if (conversationCleanupWorker.isRunning) {
+          conversationCleanupWorker.stop();
+          logger.info('✅ Conversation cleanup worker stopped');
+        }
+        
+        logger.info('✅ All background workers stopped');
 
         // Close job queues
         if (queueManager.isInitialized) {
