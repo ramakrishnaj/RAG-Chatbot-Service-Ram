@@ -239,12 +239,13 @@ class ToolController {
    * POST /api/v1/chatbots/:chatbotId/tools/attach
    */
   async attachTool(req, res) {
-    try {
-      const userId = req.user.id;
-      const isAdmin = req.user.isAdmin || false;
-      const { chatbotId } = req.params;
-      const { toolId, config = {} } = req.body;
+    // Declare variables outside try-catch to make them accessible in error handler
+    const userId = req.user.id;
+    const isAdmin = req.user.isAdmin || false;
+    const { chatbotId } = req.params;
+    const { toolId, config = {} } = req.body;
 
+    try {
       logger.info('Attaching tool to chatbot', { 
         userId, 
         isAdmin,
@@ -292,12 +293,13 @@ class ToolController {
    * PUT /api/v1/chatbots/:chatbotId/tools/:toolId
    */
   async updateToolAttachment(req, res) {
-    try {
-      const userId = req.user.id;
-      const isAdmin = req.user.isAdmin || false;
-      const { chatbotId, toolId } = req.params;
-      const { config = {} } = req.body;
+    // Declare variables outside try-catch to make them accessible in error handler
+    const userId = req.user.id;
+    const isAdmin = req.user.isAdmin || false;
+    const { chatbotId, toolId } = req.params;
+    const { config = {} } = req.body;
 
+    try {
       logger.info('Updating tool attachment configuration', { 
         userId, 
         isAdmin,
@@ -339,11 +341,12 @@ class ToolController {
    * GET /api/v1/chatbots/:chatbotId/tools
    */
   async getChatbotTools(req, res) {
-    try {
-      const userId = req.user.id;
-      const isAdmin = req.user.isAdmin || false;
-      const { chatbotId } = req.params;
+    // Declare variables outside try-catch to make them accessible in error handler
+    const userId = req.user.id;
+    const isAdmin = req.user.isAdmin || false;
+    const { chatbotId } = req.params;
 
+    try {
       logger.info('Getting chatbot tools', { 
         userId, 
         isAdmin,
@@ -378,11 +381,12 @@ class ToolController {
    * DELETE /api/v1/chatbots/:chatbotId/tools/:toolId
    */
   async detachTool(req, res) {
-    try {
-      const userId = req.user.id;
-      const isAdmin = req.user.isAdmin || false;
-      const { chatbotId, toolId } = req.params;
+    // Declare variables outside try-catch to make them accessible in error handler
+    const userId = req.user.id;
+    const isAdmin = req.user.isAdmin || false;
+    const { chatbotId, toolId } = req.params;
 
+    try {
       logger.info('Detaching tool from chatbot', { 
         userId, 
         isAdmin,

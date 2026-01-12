@@ -172,16 +172,41 @@ class ToolService {
                 toolCalls: true,
               },
             },
+            chatbotTools: {
+              where: { isEnabled: true }, // Only include enabled attachments
+              include: {
+                chatbot: {
+                  select: { 
+                    id: true, 
+                    title: true, 
+                    agentName: true,
+                    isActive: true,
+                  }
+                }
+              }
+            }
           },
         }),
         this.prisma.tool.count({ where }),
       ]);
 
-      // Format tools to include isOwner and ownerId
+      // Format tools to include isOwner, ownerId, and linkedChatbots
       const formattedTools = tools.map(tool => ({
         ...tool,
         ownerId: tool.userId, // Alias for consistency
         isOwner: tool.userId === userId, // Check if current user owns the tool
+        linkedChatbots: tool.chatbotTools.map(ct => ({
+          chatbotId: ct.chatbot.id,
+          chatbotTitle: ct.chatbot.title,
+          chatbotAgentName: ct.chatbot.agentName,
+          chatbotIsActive: ct.chatbot.isActive,
+          isEnabled: ct.isEnabled,
+          priority: ct.priority,
+          config: ct.config,
+          linkedAt: ct.createdAt,
+        })),
+        // Remove the raw chatbotTools array as we've formatted it into linkedChatbots
+        chatbotTools: undefined,
       }));
 
       return {
@@ -228,6 +253,19 @@ class ToolService {
               toolCalls: true,
             },
           },
+          chatbotTools: {
+            where: { isEnabled: true }, // Only include enabled attachments
+            include: {
+              chatbot: {
+                select: { 
+                  id: true, 
+                  title: true, 
+                  agentName: true,
+                  isActive: true,
+                }
+              }
+            }
+          }
         },
       });
 
@@ -235,11 +273,23 @@ class ToolService {
         return null;
       }
 
-      // Format tool to include isOwner and ownerId
+      // Format tool to include isOwner, ownerId, and linkedChatbots
       return {
         ...tool,
         ownerId: tool.userId, // Alias for consistency
         isOwner: userId ? tool.userId === userId : false, // Check if current user owns the tool
+        linkedChatbots: tool.chatbotTools.map(ct => ({
+          chatbotId: ct.chatbot.id,
+          chatbotTitle: ct.chatbot.title,
+          chatbotAgentName: ct.chatbot.agentName,
+          chatbotIsActive: ct.chatbot.isActive,
+          isEnabled: ct.isEnabled,
+          priority: ct.priority,
+          config: ct.config,
+          linkedAt: ct.createdAt,
+        })),
+        // Remove the raw chatbotTools array as we've formatted it into linkedChatbots
+        chatbotTools: undefined,
       };
     } catch (error) {
       logger.error('Error getting tool:', error);
