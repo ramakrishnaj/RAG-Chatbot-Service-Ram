@@ -260,6 +260,7 @@ class ChatService {
         response,
         conversationId,
         timestamp: assistantMessage.createdAt,
+        ipAddress: metadata.ipAddress || null,
         toolCalls: messageWithAudit.toolCalls.map(tc => ({
           id: tc.id,
           tool: {
@@ -749,6 +750,7 @@ Behavior Guidelines:
         messageId: assistantMessageId,
         conversationId,
         timestamp: new Date().toISOString(),
+        ipAddress: metadata.ipAddress || null,
         toolCalls,
         ragRetrievals,
       };
@@ -979,6 +981,7 @@ CRITICAL INSTRUCTIONS:
         startedAt: conversation.startedAt,
         endedAt: conversation.endedAt,
         duration: conversation.duration, // in seconds
+        visitorInfo: conversation.visitorInfo || {},
         stats: {
           messageCount: conversation.messages.length,
           createdAt: conversation.createdAt,

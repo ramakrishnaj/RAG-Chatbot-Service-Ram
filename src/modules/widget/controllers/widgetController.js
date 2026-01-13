@@ -166,6 +166,7 @@ class WidgetController {
                 messageId: chunk.messageId,
                 conversationId: chunk.conversationId,
                 timestamp: chunk.timestamp,
+                ipAddress: chunk.ipAddress,
                 toolCalls: chunk.toolCalls || [],
                 ragRetrievals: chunk.ragRetrievals || [],
               })}\n\n`);
@@ -198,6 +199,7 @@ class WidgetController {
             response: result.response,
             conversationId: result.conversationId,
             timestamp: result.timestamp,
+            ipAddress: result.ipAddress,
             toolCalls: result.toolCalls || [],
             ragRetrievals: result.ragRetrievals || [],
           })
