@@ -602,12 +602,31 @@ class ExtractionService {
     try {
       if (!this.prisma) await this.initialize();
 
-      // Get conversation with messages
+      // Get conversation with messages and tool calls
       const conversation = await this.prisma.conversation.findUnique({
         where: { id: conversationId },
         include: {
           chatbot: true,
           messages: {
+            include: {
+              toolCalls: {
+                include: {
+                  tool: {
+                    select: {
+                      id: true,
+                      name: true,
+                      displayName: true,
+                    },
+                  },
+                },
+                where: {
+                  status: 'SUCCESS', // Only include successful tool calls
+                },
+                orderBy: {
+                  createdAt: 'asc',
+                },
+              },
+            },
             orderBy: { createdAt: 'asc' },
           },
         },
@@ -644,12 +663,27 @@ class ExtractionService {
 
       const extractionConfig = chatbotExtractionConfig.extractionConfig;
 
-      // Build transcript
-      const transcript = this._buildTranscript(conversation.messages);
+      // Build enhanced transcript with tool calls
+      const transcript = this._buildEnhancedTranscript(conversation.messages);
+
+      // Get system prompt from chatbot
+      const systemPrompt = this._getChatbotSystemPrompt(conversation.chatbot);
+
+      // Get current date/time and conversation timestamps
+      const currentDate = new Date();
+      const conversationStartedAt = conversation.startedAt;
+      const conversationEndedAt = conversation.endedAt || currentDate;
 
       // Extract with LLM
       const startTime = Date.now();
-      const extractedData = await this._extractWithLLM(transcript, extractionConfig.postCallAnalysisData);
+      const extractedData = await this._extractWithLLM(
+        transcript,
+        systemPrompt,
+        currentDate,
+        conversationStartedAt,
+        conversationEndedAt,
+        extractionConfig.postCallAnalysisData
+      );
       const processingTime = Date.now() - startTime;
 
       // Save analysis to database
@@ -696,12 +730,95 @@ class ExtractionService {
   }
 
   /**
+   * Build enhanced conversation transcript with tool calls
+   * @param {array} messages - Array of message objects with toolCalls
+   * @returns {string} Formatted transcript with tool executions
+   */
+  _buildEnhancedTranscript(messages) {
+    const transcriptParts = [];
+
+    for (const msg of messages) {
+      const role = msg.sender === 'USER' ? 'Customer' : 'Agent';
+      
+      // Add message content
+      transcriptParts.push(`${role}: ${msg.content}`);
+
+      // Add tool calls if this is a BOT message with tool executions
+      if (msg.sender === 'BOT' && msg.toolCalls && msg.toolCalls.length > 0) {
+        for (const toolCall of msg.toolCalls) {
+          const toolName = toolCall.tool?.displayName || toolCall.tool?.name || toolCall.functionName;
+          
+          // Format tool execution context
+          transcriptParts.push('');
+          transcriptParts.push(`[Tool Executed: ${toolName}]`);
+          
+          // Include input parameters if available
+          if (toolCall.parameters && Object.keys(toolCall.parameters).length > 0) {
+            transcriptParts.push(`Input: ${JSON.stringify(toolCall.parameters)}`);
+          }
+          
+          // Include output result
+          if (toolCall.result && Object.keys(toolCall.result).length > 0) {
+            // Format result concisely - if it's large, summarize
+            const resultStr = JSON.stringify(toolCall.result);
+            if (resultStr.length > 500) {
+              transcriptParts.push(`Output: ${resultStr.substring(0, 500)}... (truncated)`);
+            } else {
+              transcriptParts.push(`Output: ${resultStr}`);
+            }
+          }
+          
+          transcriptParts.push('');
+        }
+      }
+    }
+
+    return transcriptParts.join('\n');
+  }
+
+  /**
+   * Get chatbot system prompt
+   * @param {object} chatbot - Chatbot object
+   * @returns {string} System prompt
+   */
+  _getChatbotSystemPrompt(chatbot) {
+    let systemPrompt = `You are ${chatbot.agentName}, a helpful AI assistant.`;
+
+    // Add custom system prompt if available
+    if (chatbot.aiConfig?.systemPrompt) {
+      systemPrompt = chatbot.aiConfig.systemPrompt;
+    }
+
+    // Add custom prompts/instructions
+    if (chatbot.prompts && Array.isArray(chatbot.prompts) && chatbot.prompts.length > 0) {
+      systemPrompt += '\n\nAdditional Instructions:\n';
+      chatbot.prompts.forEach((prompt, index) => {
+        systemPrompt += `${index + 1}. ${prompt}\n`;
+      });
+    }
+
+    // Add behavior guidelines
+    systemPrompt += `\n\nBehavior Guidelines:
+- Be helpful, friendly, and professional
+- Keep responses concise and relevant
+- If you don't know something, admit it honestly
+- Stay in character as ${chatbot.agentName}
+- Follow any specific instructions provided above`;
+
+    return systemPrompt;
+  }
+
+  /**
    * Build LLM extraction prompt
-   * @param {string} transcript - Conversation transcript
+   * @param {string} transcript - Conversation transcript with tool calls
+   * @param {string} systemPrompt - Chatbot's system prompt
+   * @param {Date} currentDate - Current date/time
+   * @param {Date} conversationStartedAt - When conversation started
+   * @param {Date} conversationEndedAt - When conversation ended
    * @param {array} postCallAnalysisData - Field definitions
    * @returns {string} Formatted prompt
    */
-  _buildExtractionPrompt(transcript, postCallAnalysisData) {
+  _buildExtractionPrompt(transcript, systemPrompt, currentDate, conversationStartedAt, conversationEndedAt, postCallAnalysisData) {
     const fieldInstructions = postCallAnalysisData.map(field => {
       let instruction = `\n${field.name} (${field.type}): ${field.description}`;
       
@@ -712,10 +829,31 @@ class ExtractionService {
       return instruction;
     }).join('\n');
 
+    // Format dates
+    const currentDateStr = currentDate.toISOString().split('T')[0]; // YYYY-MM-DD
+    const currentTimeStr = currentDate.toTimeString().split(' ')[0]; // HH:MM:SS
+    const durationMs = conversationEndedAt.getTime() - conversationStartedAt.getTime();
+    const durationMinutes = Math.floor(durationMs / 60000);
+    const durationSeconds = Math.floor((durationMs % 60000) / 1000);
+
     return `Analyze the following customer service conversation and extract structured data.
 
+SYSTEM CONTEXT:
+Below is the system prompt that the user configured for this chatbot. This defines the chatbot's role, behavior, and instructions:
+---
+${systemPrompt}
+---
+
 CONVERSATION TRANSCRIPT:
+The following transcript includes the conversation messages and any tool executions that occurred during the conversation:
 ${transcript}
+
+TEMPORAL CONTEXT:
+- Current Date: ${currentDateStr}
+- Current Time: ${currentTimeStr} UTC
+- Conversation Started: ${conversationStartedAt.toISOString()}
+- Conversation Ended: ${conversationEndedAt.toISOString()}
+- Duration: ${durationMinutes} minutes ${durationSeconds} seconds
 
 EXTRACTION TASKS:
 
@@ -729,12 +867,15 @@ EXTRACTION TASKS:
 2. CUSTOM FIELDS:${fieldInstructions}
 
 IMPORTANT RULES:
-- Only extract information explicitly mentioned in the conversation
-- If information is not mentioned, use null for that field
+- The SYSTEM CONTEXT above shows the chatbot's configured role and instructions - use this to understand what the chatbot is supposed to do
+- Use the tool execution results in the transcript to understand context (e.g., if a tool returned current date, use that for date calculations)
+- Consider the system context when interpreting the conversation - the chatbot's instructions help you understand the conversation's purpose
+- Only extract information explicitly mentioned in the conversation or inferable from tool results
+- For dates: If user says "tomorrow" and a tool returned current date as "${currentDateStr}", then "tomorrow" = the next day
 - For string fields, use empty string "" if not found (not null)
 - For boolean fields, use true or false (never null unless truly uncertain)
 - For number fields, use only numeric values or null
-- Be accurate and conservative - don't infer information not clearly stated
+- Be accurate and conservative - don't infer information not clearly stated or available from tools
 - If the conversation is just a greeting or no meaningful interaction, set conversation_successful to false
 
 RESPONSE FORMAT (valid JSON only):
@@ -767,11 +908,15 @@ RESPONSE FORMAT (valid JSON only):
 
   /**
    * Extract data using OpenAI LLM
-   * @param {string} transcript - Conversation transcript
+   * @param {string} transcript - Conversation transcript with tool calls
+   * @param {string} systemPrompt - Chatbot's system prompt
+   * @param {Date} currentDate - Current date/time
+   * @param {Date} conversationStartedAt - When conversation started
+   * @param {Date} conversationEndedAt - When conversation ended
    * @param {array} postCallAnalysisData - Field definitions
    * @returns {Promise<object>} Extracted data
    */
-  async _extractWithLLM(transcript, postCallAnalysisData) {
+  async _extractWithLLM(transcript, systemPrompt, currentDate, conversationStartedAt, conversationEndedAt, postCallAnalysisData) {
     try {
       const { OpenAI } = require('openai');
       const config = require('../../../config/app');
@@ -784,7 +929,7 @@ RESPONSE FORMAT (valid JSON only):
         apiKey: config.langchain.openaiApiKey,
       });
 
-      const prompt = this._buildExtractionPrompt(transcript, postCallAnalysisData);
+      const prompt = this._buildExtractionPrompt(transcript, systemPrompt, currentDate, conversationStartedAt, conversationEndedAt, postCallAnalysisData);
 
       const response = await openai.chat.completions.create({
         model: 'gpt-4o-mini', // Fast and cheap like Retell

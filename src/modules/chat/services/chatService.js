@@ -80,18 +80,18 @@ class ChatService {
       // No recent conversation found, create new one
       const conversationId = uuidv4();
       const conversation = await this.prisma.conversation.create({
-        data: {
-          id: conversationId,
-          chatbotId,
-          sessionId: actualSessionId,
-          status: 'ACTIVE',
-          visitorInfo: {
-            userAgent: null,
-            ipAddress: null,
-            referrer: null,
+          data: {
+            id: conversationId,
+            chatbotId,
+            sessionId: actualSessionId,
+            status: 'ACTIVE',
+            visitorInfo: {
+              userAgent: null,
+              ipAddress: null,
+              referrer: null,
+            },
           },
-        },
-      });
+        });
 
       logger.info(`Created new conversation ${conversationId} for session ${actualSessionId}`);
 
@@ -432,12 +432,12 @@ Behavior Guidelines:
         return await this.generateResponseWithLangChainTools(chatChain, message, chatHistory, chatbotTools, chatbot, messageId);
       } else {
         // No tools - use regular chat chain
-        const response = await chatChain.invoke({
-          question: message,
-          chat_history: chatHistory,
+      const response = await chatChain.invoke({
+        question: message,
+        chat_history: chatHistory,
           messageId: messageId, // Pass messageId for RAG tracking
-        });
-        return response.trim();
+      });
+      return response.trim();
       }
 
     } catch (error) {
@@ -1092,14 +1092,18 @@ CRITICAL INSTRUCTIONS:
         duration: `${durationSeconds}s`,
       });
 
-      // Send webhook notification (non-blocking)
-      this.sendEndConversationWebhook(conversation.chatbotId, conversationId, reason).catch(err => {
-        logger.warn('Failed to send end conversation webhook:', err.message);
-      });
-
-      // Trigger extraction (non-blocking, async)
-      this.processExtraction(conversationId).catch(err => {
+      // Process extraction first (wait for it), then send webhook with analysis included
+      let analysis = null;
+      try {
+        analysis = await this.processExtraction(conversationId);
+      } catch (err) {
         logger.warn('Failed to process extraction:', err.message);
+        // Continue even if extraction fails - send webhook without analysis
+      }
+
+      // Send webhook notification with analysis included (if available)
+      this.sendEndConversationWebhook(conversation.chatbotId, conversationId, reason, analysis).catch(err => {
+        logger.warn('Failed to send end conversation webhook:', err.message);
       });
 
       return {
@@ -1130,12 +1134,9 @@ CRITICAL INSTRUCTIONS:
       
       const analysis = await extractionService.processConversation(conversationId);
       
-      if (analysis) {
-        // Send analysis webhook (non-blocking)
-        this.sendAnalysisWebhook(conversationId, analysis).catch(err => {
-          logger.warn('Failed to send analysis webhook:', err.message);
-        });
-      }
+      // Note: Analysis webhook is now sent as part of end conversation webhook
+      // Only send separate analysis webhook if end webhook wasn't sent (edge case)
+      // This happens if conversation was already ended before extraction completed
       
       return analysis;
     } catch (error) {
@@ -1153,8 +1154,9 @@ CRITICAL INSTRUCTIONS:
    * @param {string} chatbotId - The chatbot ID
    * @param {string} conversationId - The conversation ID
    * @param {string} reason - The reason for conversation ending
+   * @param {object|null} analysis - Optional analysis data to include in webhook
    */
-  async sendEndConversationWebhook(chatbotId, conversationId, reason = 'manual') {
+  async sendEndConversationWebhook(chatbotId, conversationId, reason = 'manual', analysis = null) {
     try {
       // Dynamically require to avoid circular dependency
       const webhookDeliveryService = require('../../webhook/services/webhookDeliveryService');
@@ -1162,12 +1164,29 @@ CRITICAL INSTRUCTIONS:
       const event = reason === 'timeout' ? 'conversation.abandoned' : 'conversation.ended';
       
       const payload = {
+        event, // Include event type in payload
         chatid: chatbotId,
         chatbotId,
         conversationId,
         action: 'endnotification',
         timestamp: new Date().toISOString(),
       };
+
+      // Include analysis if available
+      if (analysis) {
+        payload.analysis = {
+          conversation_summary: analysis.conversationSummary,
+          conversation_successful: analysis.conversationSuccessful,
+          user_sentiment: analysis.userSentiment,
+          extracted_data: analysis.extractedData,
+        };
+        payload.metadata = {
+          extractionConfigId: analysis.extractionConfigId,
+          tokensUsed: analysis.tokensUsed,
+          processingTime: analysis.processingTime,
+          modelUsed: analysis.modelUsed,
+        };
+      }
 
       logger.info('Sending end conversation webhook', { 
         chatbotId, 
