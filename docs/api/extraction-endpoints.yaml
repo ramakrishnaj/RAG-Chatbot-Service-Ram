@@ -258,12 +258,139 @@ paths:
         401:
           $ref: '#/components/responses/UnauthorizedError'
 
+  /api/v1/extraction/configs/{configId}/duplicate:
+    post:
+      summary: Duplicate extraction configuration
+      description: |
+        Create a copy of an existing extraction configuration. The duplicate will be owned by the current user.
+        Useful for customizing public configs or creating variations of your own configs.
+        The duplicate will have:
+        - New ownership (belongs to the user making the duplicate)
+        - Private by default (isPublic: false)
+        - Reset usage statistics (usageCount: 0)
+        - All extraction fields copied from source
+      tags: [Extraction]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: configId
+          required: true
+          schema:
+            type: string
+          description: Source extraction config ID to duplicate
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  pattern: '^[a-z0-9_]+$'
+                  maxLength: 100
+                  description: |
+                    Optional new name for the duplicate. If not provided, will auto-generate:
+                    "original_name_copy", "original_name_copy_2", etc.
+                  example: "customer_info_extraction_custom"
+                displayName:
+                  type: string
+                  maxLength: 200
+                  description: |
+                    Optional display name. If not provided, will use "Original Name (Copy)"
+                  example: "Customer Info Extraction (Custom)"
+                description:
+                  type: string
+                  maxLength: 1000
+                  nullable: true
+                  description: Optional description. If not provided, copies from source.
+                  example: "Customized version for our specific use case"
+            examples:
+              auto_name:
+                summary: Auto-generate name
+                value: {}
+              custom_name:
+                summary: Custom name and display name
+                value:
+                  name: "my_custom_extraction"
+                  displayName: "My Custom Extraction Config"
+                  description: "Customized for our needs"
+      responses:
+        201:
+          description: Extraction config duplicated successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ExtractionConfig'
+              example:
+                success: true
+                message: "Extraction config duplicated successfully"
+                data:
+                  id: "cmk5c6esx000dlpy36oi56pzr"
+                  name: "customer_info_extraction_copy"
+                  displayName: "Customer Information Extraction (Copy)"
+                  description: "Extracts customer contact and appointment details"
+                  postCallAnalysisData:
+                    - name: "customer_name"
+                      description: "Extract the customer's full name from the conversation"
+                      type: "string"
+                      examples: []
+                    - name: "email"
+                      description: "Extract customer's email address if mentioned"
+                      type: "string"
+                      examples: ["john@example.com"]
+                  isPublic: false
+                  isActive: true
+                  usageCount: 0
+                  lastUsedAt: null
+                  ownerId: "user_123"
+                  isOwner: true
+                  createdAt: "2026-01-14T10:00:00.000Z"
+                  updatedAt: "2026-01-14T10:00:00.000Z"
+                timestamp: "2026-01-14T10:00:00.000Z"
+        400:
+          description: Validation error or name already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: "Extraction config with name 'my_custom_extraction' already exists"
+                error: "EXTRACTION_CONFIG_ALREADY_EXISTS"
+                timestamp: "2026-01-14T10:00:00.000Z"
+        404:
+          description: Source extraction config not found or access denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: "Extraction config not found or access denied"
+                error: "EXTRACTION_CONFIG_NOT_FOUND"
+                timestamp: "2026-01-14T10:00:00.000Z"
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+
   /api/v1/extraction/configs/{configId}/attach:
     post:
       summary: Attach extraction config to chatbot
       description: |
         Attach an extraction configuration to a chatbot. The chatbot will use this config
         to extract data when conversations end. Users can attach their own configs or public configs.
+        
+        **Important:** Each chatbot can only have ONE extraction config attached at a time.
+        If you try to attach a new config to a chatbot that already has a different config attached,
+        you will receive an error. You must detach the existing config first before attaching a new one.
+        If you attach the same config again, only the settings (isEnabled) will be updated.
       tags: [Extraction]
       security:
         - ApiKeyAuth: []
@@ -290,12 +417,6 @@ paths:
                   type: boolean
                   default: true
                   description: Enable/disable extraction for this chatbot
-                priority:
-                  type: integer
-                  minimum: 1
-                  maximum: 10
-                  default: 5
-                  description: Priority if multiple configs attached (future use)
       responses:
         201:
           description: Extraction config attached successfully
@@ -309,7 +430,9 @@ paths:
                       data:
                         $ref: '#/components/schemas/ChatbotExtractionConfig'
         400:
-          description: Chatbot not found, config already attached, or access denied
+          description: |
+            Chatbot not found, config already attached, chatbot already has a different config attached, or access denied.
+            If chatbot already has a config, you must detach it first before attaching a new one.
         401:
           $ref: '#/components/responses/UnauthorizedError'
 
@@ -533,8 +656,6 @@ components:
                 type: boolean
               isEnabled:
                 type: boolean
-              priority:
-                type: integer
               linkedAt:
                 type: string
                 format: date-time
@@ -641,11 +762,6 @@ components:
         isEnabled:
           type: boolean
           example: true
-        priority:
-          type: integer
-          minimum: 1
-          maximum: 10
-          example: 5
         createdAt:
           type: string
           format: date-time

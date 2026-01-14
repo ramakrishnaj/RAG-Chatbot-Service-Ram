@@ -186,7 +186,6 @@ class ExtractionService {
           chatbotAgentName: cec.chatbot.agentName,
           isActive: cec.chatbot.isActive,
           isEnabled: cec.isEnabled,
-          priority: cec.priority,
           linkedAt: cec.createdAt,
         })),
       }));
@@ -263,7 +262,6 @@ class ExtractionService {
           chatbotAgentName: cec.chatbot.agentName,
           isActive: cec.chatbot.isActive,
           isEnabled: cec.isEnabled,
-          priority: cec.priority,
           linkedAt: cec.createdAt,
         })),
       };
@@ -383,11 +381,104 @@ class ExtractionService {
   }
 
   /**
+   * Duplicate an extraction config
+   * @param {string} sourceConfigId - Source extraction config ID to duplicate
+   * @param {string} userId - User ID (will own the duplicate)
+   * @param {object} options - Duplication options (name, displayName, description)
+   * @param {boolean} isAdmin - If true, can duplicate any config
+   * @returns {Promise<object>} Duplicated extraction config
+   */
+  async duplicateExtractionConfig(sourceConfigId, userId, options = {}, isAdmin = false) {
+    try {
+      if (!this.prisma) await this.initialize();
+
+      // Get source config (with access control - admins can duplicate any, regular users can duplicate their own or public)
+      const sourceConfig = await this.getExtractionConfigById(sourceConfigId, userId, isAdmin);
+      if (!sourceConfig) {
+        throw new Error('Extraction config not found or access denied');
+      }
+
+      // Generate new name if not provided
+      let newName = options.name;
+      if (!newName) {
+        // Generate name from source: "original_name_copy" or "original_name_copy_2", etc.
+        const baseName = `${sourceConfig.name}_copy`;
+        let counter = 1;
+        newName = baseName;
+
+        // Check for existing names and increment counter
+        while (true) {
+          const existing = await this.prisma.extractionConfig.findFirst({
+            where: {
+              userId,
+              name: newName,
+            },
+          });
+
+          if (!existing) {
+            break; // Name is available
+          }
+
+          counter++;
+          newName = `${baseName}_${counter}`;
+        }
+      } else {
+        // Validate name uniqueness if provided
+        const existing = await this.prisma.extractionConfig.findFirst({
+          where: {
+            userId,
+            name: newName,
+          },
+        });
+
+        if (existing) {
+          throw new Error(`Extraction config with name '${newName}' already exists`);
+        }
+      }
+
+      // Generate display name if not provided
+      const newDisplayName = options.displayName || `${sourceConfig.displayName} (Copy)`;
+
+      // Create duplicate
+      const duplicatedConfig = await this.prisma.extractionConfig.create({
+        data: {
+          userId, // New owner
+          name: newName,
+          displayName: newDisplayName,
+          description: options.description !== undefined ? options.description : sourceConfig.description,
+          postCallAnalysisData: sourceConfig.postCallAnalysisData, // Copy the extraction fields
+          isPublic: false, // Duplicates are private by default
+          isActive: true, // Active by default
+          usageCount: 0, // Reset usage stats
+          lastUsedAt: null,
+        },
+      });
+
+      logger.info('Extraction config duplicated successfully', {
+        sourceConfigId,
+        newConfigId: duplicatedConfig.id,
+        userId,
+        newName,
+      });
+
+      // Format response
+      return {
+        ...duplicatedConfig,
+        ownerId: duplicatedConfig.userId,
+        isOwner: true,
+      };
+    } catch (error) {
+      logger.error('Error duplicating extraction config:', error);
+      throw error;
+    }
+  }
+
+  /**
    * Attach extraction config to chatbot
    * @param {string} chatbotId - Chatbot ID
    * @param {string} configId - Extraction config ID
    * @param {string} userId - User ID
-   * @param {object} config - Attachment config (isEnabled, priority)
+   * @param {object} config - Attachment config (isEnabled)
    * @param {boolean} isAdmin - If true, bypass ownership check
    * @returns {Promise<object>} Chatbot extraction config link
    */
@@ -416,8 +507,8 @@ class ExtractionService {
         throw new Error('Extraction config not found or access denied');
       }
 
-      // Check if already attached
-      const existing = await this.prisma.chatbotExtractionConfig.findUnique({
+      // Check if this exact config is already attached
+      const existingSame = await this.prisma.chatbotExtractionConfig.findUnique({
         where: {
           chatbotId_extractionConfigId: {
             chatbotId,
@@ -426,8 +517,70 @@ class ExtractionService {
         },
       });
 
-      if (existing) {
-        throw new Error('Extraction config is already attached to this chatbot');
+      if (existingSame) {
+        // If same config, just update the settings
+        const chatbotExtractionConfig = await this.prisma.chatbotExtractionConfig.update({
+          where: { id: existingSame.id },
+          data: {
+            isEnabled: config.isEnabled !== undefined ? config.isEnabled : existingSame.isEnabled,
+            // Priority removed - not needed since one chatbot = one config
+          },
+          include: {
+            extractionConfig: {
+              select: {
+                id: true,
+                name: true,
+                displayName: true,
+              },
+            },
+            chatbot: {
+              select: {
+                id: true,
+                title: true,
+                agentName: true,
+              },
+            },
+          },
+        });
+
+        logger.info('Extraction config settings updated for chatbot', {
+          chatbotId,
+          configId,
+          userId,
+        });
+
+        return {
+          id: chatbotExtractionConfig.id,
+          chatbotId: chatbotExtractionConfig.chatbotId,
+          extractionConfigId: chatbotExtractionConfig.extractionConfigId,
+          isEnabled: chatbotExtractionConfig.isEnabled,
+          extractionConfig: chatbotExtractionConfig.extractionConfig,
+          chatbot: chatbotExtractionConfig.chatbot,
+          createdAt: chatbotExtractionConfig.createdAt,
+          updatedAt: chatbotExtractionConfig.updatedAt,
+        };
+      }
+
+      // Check if chatbot already has a different config attached (one chatbot = one config)
+      const existingDifferent = await this.prisma.chatbotExtractionConfig.findFirst({
+        where: { chatbotId },
+        include: {
+          extractionConfig: {
+            select: {
+              id: true,
+              name: true,
+              displayName: true,
+            },
+          },
+        },
+      });
+
+      if (existingDifferent) {
+        // Throw error - user must detach the existing config first
+        throw new Error(
+          `Chatbot already has an extraction config attached (${existingDifferent.extractionConfig.displayName || existingDifferent.extractionConfig.name}). ` +
+          `Please detach the existing config first before attaching a new one.`
+        );
       }
 
       const chatbotExtractionConfig = await this.prisma.chatbotExtractionConfig.create({
@@ -435,7 +588,6 @@ class ExtractionService {
           chatbotId,
           extractionConfigId: configId,
           isEnabled: config.isEnabled !== undefined ? config.isEnabled : true,
-          priority: config.priority || 5,
         },
         include: {
           extractionConfig: {
@@ -562,15 +714,14 @@ class ExtractionService {
         }
       }
 
+      // Get extraction config for chatbot (one chatbot = one config)
       const chatbotExtractionConfigs = await this.prisma.chatbotExtractionConfig.findMany({
         where: { chatbotId },
         include: {
           extractionConfig: true,
         },
-        orderBy: [
-          { priority: 'desc' },
-          { createdAt: 'asc' },
-        ],
+        // No need for priority ordering since there's only one config per chatbot
+        orderBy: { createdAt: 'asc' },
       });
 
       return chatbotExtractionConfigs.map(cec => ({
@@ -582,7 +733,6 @@ class ExtractionService {
           isOwner: cec.extractionConfig.userId === userId,
         },
         isEnabled: cec.isEnabled,
-        priority: cec.priority,
         createdAt: cec.createdAt,
         updatedAt: cec.updatedAt,
       }));
@@ -642,7 +792,7 @@ class ExtractionService {
         return null;
       }
 
-      // Get enabled extraction config for this chatbot
+      // Get extraction config for this chatbot (one chatbot = one config)
       const chatbotExtractionConfig = await this.prisma.chatbotExtractionConfig.findFirst({
         where: {
           chatbotId: conversation.chatbotId,
@@ -651,9 +801,7 @@ class ExtractionService {
         include: {
           extractionConfig: true,
         },
-        orderBy: {
-          priority: 'desc', // Use highest priority config if multiple
-        },
+        // No need for priority ordering since there's only one config per chatbot
       });
 
       if (!chatbotExtractionConfig || !chatbotExtractionConfig.extractionConfig.isActive) {

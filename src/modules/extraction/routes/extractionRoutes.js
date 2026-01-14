@@ -64,6 +64,15 @@ router.delete('/configs/:configId',
 );
 
 /**
+ * Duplicate an extraction config
+ * POST /api/v1/extraction/configs/:configId/duplicate
+ */
+router.post('/configs/:configId/duplicate',
+  extractionValidator.validateDuplicateConfig,
+  extractionController.duplicateExtractionConfig
+);
+
+/**
  * Attach extraction config to chatbot
  * POST /api/v1/extraction/configs/:configId/attach
  */

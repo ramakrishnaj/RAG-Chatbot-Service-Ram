@@ -67,16 +67,27 @@ const attachConfigSchema = Joi.object({
     'string.empty': 'Chatbot ID is required',
   }),
   isEnabled: Joi.boolean().optional().default(true),
-  priority: Joi.number().integer().min(1).max(10).optional().default(5).messages({
-    'number.min': 'Priority must be between 1 and 10',
-    'number.max': 'Priority must be between 1 and 10',
-  }),
+  // Priority removed - not needed since one chatbot = one config
 });
 
 // Detach config from chatbot schema
 const detachConfigSchema = Joi.object({
   chatbotId: Joi.string().required().messages({
     'string.empty': 'Chatbot ID is required',
+  }),
+});
+
+// Duplicate config schema
+const duplicateConfigSchema = Joi.object({
+  name: Joi.string().optional().max(100).pattern(/^[a-z0-9_]+$/).messages({
+    'string.max': 'Name must not exceed 100 characters',
+    'string.pattern.base': 'Name must contain only lowercase letters, numbers, and underscores',
+  }),
+  displayName: Joi.string().optional().max(200).messages({
+    'string.max': 'Display name must not exceed 200 characters',
+  }),
+  description: Joi.string().optional().max(1000).allow(null, '').messages({
+    'string.max': 'Description must not exceed 1000 characters',
   }),
 });
 
@@ -145,10 +156,12 @@ module.exports = {
   updateExtractionConfigSchema,
   attachConfigSchema,
   detachConfigSchema,
+  duplicateConfigSchema,
   queryParamsSchema,
   validateCreateExtractionConfig: createValidator(createExtractionConfigSchema),
   validateUpdateExtractionConfig: createValidator(updateExtractionConfigSchema),
   validateAttachConfig: createValidator(attachConfigSchema),
   validateDetachConfig: createValidator(detachConfigSchema),
+  validateDuplicateConfig: createValidator(duplicateConfigSchema),
   validateQueryParams,
 };

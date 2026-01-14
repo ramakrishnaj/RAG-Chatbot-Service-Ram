@@ -430,7 +430,6 @@ model ChatbotExtractionConfig {
 
   // Configuration
   isEnabled Boolean @default(true) @map("is_enabled") // Can be disabled without detaching
-  priority  Int     @default(5) // 1-10, if multiple configs attached (future use)
 
   @@unique([chatbotId, extractionConfigId]) // One config per chatbot (no duplicates)
   @@index([chatbotId, isEnabled])

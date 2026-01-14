@@ -58,7 +58,7 @@ class ExtractionController {
         page = 1,
         limit = 20,
         search,
-        includePublic = 'true',
+        includePublic,
       } = req.query;
 
       logger.info('Listing extraction configs', {
@@ -67,11 +67,15 @@ class ExtractionController {
         includePublic,
       });
 
+      // Validator already converts includePublic to boolean, use it directly
+      // If validator didn't run or value is missing, default to true
+      const includePublicBool = includePublic !== undefined ? includePublic : true;
+
       const options = {
         page: parseInt(page),
         limit: parseInt(limit),
         search,
-        includePublic: includePublic === 'true',
+        includePublic: includePublicBool,
       };
 
       const result = await extractionService.getUserExtractionConfigs(userId, options, isAdmin);
@@ -208,6 +212,55 @@ class ExtractionController {
   }
 
   /**
+   * Duplicate an extraction config
+   * POST /api/v1/extraction/configs/:configId/duplicate
+   */
+  async duplicateExtractionConfig(req, res) {
+    try {
+      const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
+      const { configId } = req.params;
+      const { name, displayName, description } = req.body;
+
+      logger.info('Duplicating extraction config', {
+        userId,
+        isAdmin,
+        sourceConfigId: configId,
+        newName: name,
+      });
+
+      const duplicatedConfig = await extractionService.duplicateExtractionConfig(
+        configId,
+        userId,
+        { name, displayName, description },
+        isAdmin
+      );
+
+      return res.status(HTTP_STATUS.CREATED).json(
+        createApiResponse(duplicatedConfig, 'Extraction config duplicated successfully')
+      );
+    } catch (error) {
+      logger.error('Error in duplicateExtractionConfig controller:', error);
+
+      if (error.message.includes('not found') || error.message.includes('Access denied')) {
+        return res.status(HTTP_STATUS.NOT_FOUND).json(
+          createErrorResponse(error.message, 'EXTRACTION_CONFIG_NOT_FOUND')
+        );
+      }
+
+      if (error.message.includes('already exists')) {
+        return res.status(HTTP_STATUS.BAD_REQUEST).json(
+          createErrorResponse(error.message, 'EXTRACTION_CONFIG_ALREADY_EXISTS')
+        );
+      }
+
+      return res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json(
+        createErrorResponse(MESSAGES.INTERNAL_SERVER_ERROR, 'EXTRACTION_CONFIG_DUPLICATE_ERROR')
+      );
+    }
+  }
+
+  /**
    * Attach extraction config to chatbot
    * POST /api/v1/extraction/configs/:configId/attach
    */
@@ -216,7 +269,7 @@ class ExtractionController {
       const userId = req.user.id;
       const isAdmin = req.user.isAdmin || false;
       const { configId } = req.params;
-      const { chatbotId, isEnabled, priority } = req.body;
+      const { chatbotId, isEnabled } = req.body;
 
       logger.info('Attaching extraction config to chatbot', {
         userId,
@@ -229,7 +282,7 @@ class ExtractionController {
         chatbotId,
         configId,
         userId,
-        { isEnabled, priority },
+        { isEnabled },
         isAdmin
       );
 
@@ -239,7 +292,9 @@ class ExtractionController {
     } catch (error) {
       logger.error('Error in attachConfig controller:', error);
 
-      if (error.message.includes('not found') || error.message.includes('already attached')) {
+      if (error.message.includes('not found') || 
+          error.message.includes('already attached') ||
+          error.message.includes('already has an extraction config')) {
         return res.status(HTTP_STATUS.BAD_REQUEST).json(
           createErrorResponse(error.message, 'ATTACHMENT_ERROR')
         );
