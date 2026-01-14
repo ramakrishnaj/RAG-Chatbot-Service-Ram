@@ -8,31 +8,33 @@ datasource db {
 }
 
 model Chatbot {
-  id              String           @id @default(cuid())
-  createdAt       DateTime         @default(now()) @map("created_at")
-  updatedAt       DateTime         @updatedAt @map("updated_at")
-  userId          String           @map("user_id")
-  title           String           @db.VarChar(100)
-  agentName       String           @map("agent_name") @db.VarChar(50)
-  welcomeMessage  String           @map("welcome_message")
-  placeholderText String?          @default("Type your message...") @map("placeholder_text") @db.VarChar(100)
-  appearance      Json             @default("{}")
-  settings        Json             @default("{}")
-  aiConfig        Json             @default("{}") @map("ai_config")
-  prompts         Json             @default("[]")
-  analytics       Json             @default("{}")
-  widgetConfig    Json             @default("{}") @map("widget_config")
-  isActive        Boolean          @default(true) @map("is_active")
-  isPublished     Boolean          @default(false) @map("is_published")
-  embedCode       String?          @map("embed_code")
-  stats           Json             @default("{}")
-  
+  id              String   @id @default(cuid())
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  userId          String   @map("user_id")
+  title           String   @db.VarChar(100)
+  agentName       String   @map("agent_name") @db.VarChar(50)
+  welcomeMessage  String   @map("welcome_message")
+  placeholderText String?  @default("Type your message...") @map("placeholder_text") @db.VarChar(100)
+  appearance      Json     @default("{}")
+  settings        Json     @default("{}")
+  aiConfig        Json     @default("{}") @map("ai_config")
+  prompts         Json     @default("[]")
+  analytics       Json     @default("{}")
+  widgetConfig    Json     @default("{}") @map("widget_config")
+  isActive        Boolean  @default(true) @map("is_active")
+  isPublished     Boolean  @default(false) @map("is_published")
+  embedCode       String?  @map("embed_code")
+  stats           Json     @default("{}")
+
   // Relations
-  conversations   Conversation[]
-  dailyAnalytics  DailyAnalytics[]
-  documents       ChatbotDocument[]
-  chatbotTools    ChatbotTool[]
-  ragRetrievals   RAGRetrieval[]
+  conversations            Conversation[]
+  dailyAnalytics           DailyAnalytics[]
+  documents                ChatbotDocument[]
+  chatbotTools             ChatbotTool[]
+  ragRetrievals            RAGRetrieval[]
+  webhookConfig            WebhookConfig?
+  chatbotExtractionConfigs ChatbotExtractionConfig[]
 
   @@index([userId])
   @@index([isActive, isPublished])
@@ -52,10 +54,11 @@ model Conversation {
   status        ConversationStatus @default(ACTIVE)
   analyticsData Json               @default("{}") @map("analytics_data")
   customFields  Json               @default("{}") @map("custom_fields")
-  
+
   // Relations
-  chatbot       Chatbot            @relation(fields: [chatbotId], references: [id], onDelete: Cascade)
-  messages      Message[]
+  chatbot  Chatbot               @relation(fields: [chatbotId], references: [id], onDelete: Cascade)
+  messages Message[]
+  analysis ConversationAnalysis?
 
   @@index([chatbotId, createdAt])
   @@index([sessionId])
@@ -71,11 +74,11 @@ model Message {
   sender         MessageSender
   content        String
   metadata       Json          @default("{}")
-  
+
   // Relations
-  conversation   Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  toolCalls      ToolCall[]
-  ragRetrievals  RAGRetrieval[]
+  conversation  Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  toolCalls     ToolCall[]
+  ragRetrievals RAGRetrieval[]
 
   @@index([conversationId])
   @@index([createdAt])
@@ -92,9 +95,9 @@ model DailyAnalytics {
   averageDuration    Float    @default(0) @map("average_duration")
   uniqueVisitors     Int      @default(0) @map("unique_visitors")
   metrics            Json     @default("{}")
-  
+
   // Relations
-  chatbot            Chatbot  @relation(fields: [chatbotId], references: [id], onDelete: Cascade)
+  chatbot Chatbot @relation(fields: [chatbotId], references: [id], onDelete: Cascade)
 
   @@unique([chatbotId, date])
   @@index([chatbotId, date])
@@ -103,49 +106,49 @@ model DailyAnalytics {
 
 // Document Management
 model Document {
-  id          String   @id @default(cuid())
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   // Owner
-  userId      String   @map("user_id")
-  
+  userId String @map("user_id")
+
   // Public sharing
-  isPublic    Boolean  @default(false) @map("is_public")
+  isPublic Boolean @default(false) @map("is_public")
 
   // File Information
-  filename    String   @db.VarChar(255)
-  originalName String  @map("original_name") @db.VarChar(255)
-  mimeType    String   @map("mime_type") @db.VarChar(100)
-  size        Int      // File size in bytes
-  
+  filename     String @db.VarChar(255)
+  originalName String @map("original_name") @db.VarChar(255)
+  mimeType     String @map("mime_type") @db.VarChar(100)
+  size         Int // File size in bytes
+
   // Additional fields from library controller
-  title       String?  @db.VarChar(255)
-  description String?  @db.Text
-  fileName    String   @map("file_name") @db.VarChar(255)
-  fileSize    Int      @map("file_size")
-  storageKey  String   @map("storage_key") @db.Text
-  storageBucket String @map("storage_bucket") @db.VarChar(100)
-  tags        Json     @default("[]")
-  processingMetadata Json @default("{}") @map("processing_metadata")
-  
+  title              String? @db.VarChar(255)
+  description        String? @db.Text
+  fileName           String  @map("file_name") @db.VarChar(255)
+  fileSize           Int     @map("file_size")
+  storageKey         String  @map("storage_key") @db.Text
+  storageBucket      String  @map("storage_bucket") @db.VarChar(100)
+  tags               Json    @default("[]")
+  processingMetadata Json    @default("{}") @map("processing_metadata")
+
   // Storage Information
-  storageUrl  String   @map("storage_url") @db.Text
-  storagePath String   @map("storage_path") @db.Text
-  
+  storageUrl  String @map("storage_url") @db.Text
+  storagePath String @map("storage_path") @db.Text
+
   // Processing Information
-  status      DocumentStatus @default(PENDING)
-  extractedText String?      @map("extracted_text") @db.Text
-  chunkCount  Int           @default(0) @map("chunk_count")
-  vectorCount Int           @default(0) @map("vector_count")
-  embeddingModel String?    @map("embedding_model") @db.VarChar(100)
-  
+  status         DocumentStatus @default(PENDING)
+  extractedText  String?        @map("extracted_text") @db.Text
+  chunkCount     Int            @default(0) @map("chunk_count")
+  vectorCount    Int            @default(0) @map("vector_count")
+  embeddingModel String?        @map("embedding_model") @db.VarChar(100)
+
   // Metadata
-  metadata    Json          @default("{}")
-  
+  metadata Json @default("{}")
+
   // Processing Timestamps
-  processedAt DateTime?     @map("processed_at")
-  
+  processedAt DateTime? @map("processed_at")
+
   // Relations
   chatbotDocuments ChatbotDocument[]
 
@@ -160,19 +163,19 @@ model Document {
 model ChatbotDocument {
   id        String   @id @default(cuid())
   createdAt DateTime @default(now()) @map("created_at")
-  
+
   // Relations
   chatbotId  String   @map("chatbot_id")
   chatbot    Chatbot  @relation(fields: [chatbotId], references: [id], onDelete: Cascade)
   documentId String   @map("document_id")
   document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
-  
+
   // Configuration
-  isActive   Boolean  @default(true) @map("is_active")
-  priority   Int      @default(5)              // 1-10, higher = more relevant
-  addedBy    String   @map("added_by")         // User who linked the document
-  config     Json     @default("{}")           // Link-specific configuration
-  
+  isActive Boolean @default(true) @map("is_active")
+  priority Int     @default(5) // 1-10, higher = more relevant
+  addedBy  String  @map("added_by") // User who linked the document
+  config   Json    @default("{}") // Link-specific configuration
+
   @@unique([chatbotId, documentId])
   @@index([chatbotId, isActive])
   @@index([documentId])
@@ -181,37 +184,37 @@ model ChatbotDocument {
 
 // Tool Management
 model Tool {
-  id          String   @id @default(cuid())
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   // Owner
-  userId      String   @map("user_id")
+  userId String @map("user_id")
 
   // Tool Information
-  name        String   @db.VarChar(100)
-  displayName String   @map("display_name") @db.VarChar(200)
-  description String   @db.Text
+  name        String       @db.VarChar(100)
+  displayName String       @map("display_name") @db.VarChar(200)
+  description String       @db.Text
   category    ToolCategory
 
   // Tool Definition
-  schema      Json     @default("{}")           // JSON Schema for parameters
-  config      Json     @default("{}")           // Tool configuration (API keys, etc.)
-  
+  schema Json @default("{}") // JSON Schema for parameters
+  config Json @default("{}") // Tool configuration (API keys, etc.)
+
   // Tool Implementation
-  endpoint    String?  @db.Text                 // For external tools
-  headers     Json     @default("{}")           // HTTP headers for external tools
-  method      String?  @default("POST") @db.VarChar(10) // HTTP method
-  timeout     Int      @default(30)             // Timeout in seconds (1-300)
-  
+  endpoint String? @db.Text // For external tools
+  headers  Json    @default("{}") // HTTP headers for external tools
+  method   String? @default("POST") @db.VarChar(10) // HTTP method
+  timeout  Int     @default(30) // Timeout in seconds (1-300)
+
   // Status
-  isActive    Boolean  @default(true) @map("is_active")
-  isPublic    Boolean  @default(false) @map("is_public") // Can other users use this tool?
-  
+  isActive Boolean @default(true) @map("is_active")
+  isPublic Boolean @default(false) @map("is_public") // Can other users use this tool?
+
   // Usage Statistics
-  usageCount  Int      @default(0) @map("usage_count")
-  lastUsedAt  DateTime? @map("last_used_at")
-  
+  usageCount Int       @default(0) @map("usage_count")
+  lastUsedAt DateTime? @map("last_used_at")
+
   // Relations
   chatbotTools ChatbotTool[]
   toolCalls    ToolCall[]
@@ -237,8 +240,8 @@ model ChatbotTool {
 
   // Configuration
   isEnabled Boolean @default(true)
-  priority  Int     @default(5)              // 1-10, higher = more likely to be called
-  config    Json    @default("{}")           // Chatbot-specific tool config
+  priority  Int     @default(5) // 1-10, higher = more likely to be called
+  config    Json    @default("{}") // Chatbot-specific tool config
 
   @@unique([chatbotId, toolId])
   @@index([chatbotId, isEnabled])
@@ -258,14 +261,14 @@ model ToolCall {
   tool      Tool    @relation(fields: [toolId], references: [id], onDelete: Cascade)
 
   // Call Details
-  functionName String @map("function_name") @db.VarChar(100)   // Called function name
-  parameters   Json   @default("{}")          // Function parameters
-  result       Json   @default("{}")          // Function result
+  functionName String @map("function_name") @db.VarChar(100) // Called function name
+  parameters   Json   @default("{}") // Function parameters
+  result       Json   @default("{}") // Function result
 
   // Execution Info
-  status       ToolCallStatus @default(PENDING)
-  duration     Int?           // Execution time in ms
-  error        String?        @db.Text        // Error message if failed
+  status   ToolCallStatus @default(PENDING)
+  duration Int? // Execution time in ms
+  error    String?        @db.Text // Error message if failed
 
   @@index([messageId])
   @@index([toolId, status])
@@ -285,25 +288,190 @@ model RAGRetrieval {
   chatbot   Chatbot @relation(fields: [chatbotId], references: [id], onDelete: Cascade)
 
   // Retrieval Details
-  query           String  @db.Text        // User query that triggered retrieval
-  retrievedChunks Json    @default("[]")  // Array of retrieved chunks with metadata
+  query           String @db.Text // User query that triggered retrieval
+  retrievedChunks Json   @default("[]") // Array of retrieved chunks with metadata
   // Structure: [{documentId, documentTitle, content, similarityScore, priority, chunkIndex}]
-  
+
   // Summary
-  totalDocumentsSearched Int     @default(0) @map("total_documents_searched")
-  totalChunksRetrieved   Int     @default(0) @map("total_chunks_retrieved")
-  averageSimilarity      Float?  @map("average_similarity")
-  contextLength          Int     @default(0) @map("context_length") // Length of formatted context
+  totalDocumentsSearched Int    @default(0) @map("total_documents_searched")
+  totalChunksRetrieved   Int    @default(0) @map("total_chunks_retrieved")
+  averageSimilarity      Float? @map("average_similarity")
+  contextLength          Int    @default(0) @map("context_length") // Length of formatted context
 
   // Execution Info
   status   RAGRetrievalStatus @default(PENDING)
-  duration Int?               // Retrieval time in ms
+  duration Int? // Retrieval time in ms
   error    String?            @db.Text // Error message if failed
 
   @@index([messageId])
   @@index([chatbotId, createdAt])
   @@index([createdAt])
   @@map("rag_retrievals")
+}
+
+// Webhook Management
+model WebhookConfig {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  chatbotId String  @unique @map("chatbot_id")
+  chatbot   Chatbot @relation(fields: [chatbotId], references: [id], onDelete: Cascade)
+
+  enabled Boolean @default(true)
+  url     String  @db.VarChar(2048)
+  method  String  @default("GET") @db.VarChar(10)
+  events  Json    @default("[]") // ["conversation.ended", "conversation.abandoned"]
+  headers Json    @default("{}") // Custom headers { "Authorization": "Bearer token" }
+
+  retryConfig Json @default("{}") // { enabled: true, maxRetries: 3, backoffMs: 1000 }
+
+  isActive   Boolean   @default(true) @map("is_active")
+  lastUsedAt DateTime? @map("last_used_at")
+
+  // Relations
+  deliveries WebhookDelivery[]
+
+  @@index([chatbotId])
+  @@index([enabled, isActive])
+  @@map("webhook_configs")
+}
+
+// Webhook Delivery Logs
+model WebhookDelivery {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now()) @map("created_at")
+
+  webhookConfigId String        @map("webhook_config_id")
+  webhookConfig   WebhookConfig @relation(fields: [webhookConfigId], references: [id], onDelete: Cascade)
+
+  chatbotId      String @map("chatbot_id")
+  conversationId String @map("conversation_id")
+  event          String @db.VarChar(100)
+
+  requestUrl     String @db.Text
+  requestMethod  String @db.VarChar(10)
+  requestHeaders Json   @default("{}")
+  requestBody    Json?  @default("{}")
+
+  responseStatus Int?
+  responseBody   String? @db.Text
+  responseTime   Int? // milliseconds
+
+  status        WebhookDeliveryStatus @default(PENDING)
+  attempts      Int                   @default(0)
+  lastAttemptAt DateTime?             @map("last_attempt_at")
+  nextRetryAt   DateTime?             @map("next_retry_at")
+
+  errorMessage String? @db.Text
+
+  @@index([webhookConfigId])
+  @@index([chatbotId, event])
+  @@index([status, nextRetryAt])
+  @@index([createdAt])
+  @@map("webhook_deliveries")
+}
+
+// Post-Call Data Extraction
+model ExtractionConfig {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Owner
+  userId String @map("user_id")
+
+  // Configuration Info
+  name        String  @db.VarChar(100)
+  displayName String  @map("display_name") @db.VarChar(200)
+  description String? @db.Text
+
+  // Extraction Fields (Retell format: post_call_analysis_data)
+  postCallAnalysisData Json @default("[]") @map("post_call_analysis_data")
+  // [
+  //   {
+  //     "name": "customer_name",
+  //     "description": "Extract the customer's full name",
+  //     "type": "string",
+  //     "examples": []
+  //   }
+  // ]
+
+  // Status & Sharing
+  isActive Boolean @default(true) @map("is_active")
+  isPublic Boolean @default(false) @map("is_public") // Can other users use this?
+
+  // Usage Statistics
+  usageCount Int       @default(0) @map("usage_count")
+  lastUsedAt DateTime? @map("last_used_at")
+
+  // Relations
+  chatbotExtractionConfigs ChatbotExtractionConfig[]
+  conversationAnalyses     ConversationAnalysis[]
+
+  @@unique([userId, name]) // Unique name per user
+  @@index([userId])
+  @@index([isPublic, isActive])
+  @@index([isActive])
+  @@map("extraction_configs")
+}
+
+// Chatbot-Extraction Config Relationship (Many-to-Many)
+model ChatbotExtractionConfig {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  chatbotId          String           @map("chatbot_id")
+  chatbot            Chatbot          @relation(fields: [chatbotId], references: [id], onDelete: Cascade)
+  extractionConfigId String           @map("extraction_config_id")
+  extractionConfig   ExtractionConfig @relation(fields: [extractionConfigId], references: [id], onDelete: Cascade)
+
+  // Configuration
+  isEnabled Boolean @default(true) @map("is_enabled") // Can be disabled without detaching
+  priority  Int     @default(5) // 1-10, if multiple configs attached (future use)
+
+  @@unique([chatbotId, extractionConfigId]) // One config per chatbot (no duplicates)
+  @@index([chatbotId, isEnabled])
+  @@index([extractionConfigId])
+  @@map("chatbot_extraction_configs")
+}
+
+// Conversation Analysis Results
+model ConversationAnalysis {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  conversationId String       @unique @map("conversation_id")
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  extractionConfigId String?           @map("extraction_config_id")
+  extractionConfig   ExtractionConfig? @relation(fields: [extractionConfigId], references: [id], onDelete: SetNull)
+
+  // Built-in Analysis (always extracted)
+  conversationSummary    String?  @map("conversation_summary") @db.Text
+  conversationSuccessful Boolean? @map("conversation_successful")
+  userSentiment          String?  @map("user_sentiment") // Positive, Negative, Neutral
+
+  // Extracted Custom Data (matches post_call_analysis_data fields)
+  extractedData Json @default("{}") @map("extracted_data")
+  // {
+  //   "customer_name": "John Smith",
+  //   "email": "john@example.com",
+  //   ...
+  // }
+
+  // Metadata
+  tokensUsed     Int?    @map("tokens_used")
+  processingTime Int?    @map("processing_time") // milliseconds
+  modelUsed      String? @map("model_used")
+
+  @@index([conversationId])
+  @@index([extractionConfigId])
+  @@index([createdAt])
+  @@map("conversation_analyses")
 }
 
 // Enums
@@ -319,18 +487,18 @@ enum MessageSender {
 }
 
 enum DocumentStatus {
-  UPLOADED    // File uploaded to storage
-  PENDING     // Uploaded, waiting for processing
-  PROCESSING  // Currently being processed
-  COMPLETED   // Successfully processed and indexed
-  FAILED      // Processing failed
-  DELETED     // Marked for deletion
+  UPLOADED // File uploaded to storage
+  PENDING // Uploaded, waiting for processing
+  PROCESSING // Currently being processed
+  COMPLETED // Successfully processed and indexed
+  FAILED // Processing failed
+  DELETED // Marked for deletion
 }
 
 // Tool Categories
 enum ToolCategory {
-  CUSTOM      // User-defined business logic
-  EXTERNAL    // Third-party API integrations
+  CUSTOM // User-defined business logic
+  EXTERNAL // Third-party API integrations
 }
 
 // Tool Call Status
@@ -346,4 +514,12 @@ enum RAGRetrievalStatus {
   PENDING
   SUCCESS
   FAILED
+}
+
+// Webhook Delivery Status
+enum WebhookDeliveryStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  RETRYING
 }

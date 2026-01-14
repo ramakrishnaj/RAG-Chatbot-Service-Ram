@@ -464,6 +464,18 @@ class ChatbotMicroservice {
     const chatbotToolRoutes = require('./modules/tools/routes/chatbotToolRoutes');
     this.app.use('/api/v1/chatbots', chatbotToolRoutes);
     
+    // Chatbot-extraction config integration routes
+    const chatbotExtractionRoutes = require('./modules/extraction/routes/chatbotExtractionRoutes');
+    this.app.use('/api/v1/chatbots', chatbotExtractionRoutes);
+    
+    // Webhook management routes
+    const webhookRoutes = require('./modules/webhook/routes/webhookRoutes');
+    this.app.use('/api/v1/webhooks', webhookRoutes);
+    
+    // Extraction config management routes
+    const extractionRoutes = require('./modules/extraction/routes/extractionRoutes');
+    this.app.use('/api/v1/extraction', extractionRoutes);
+    
     // Additional routes will be added here as we build modules
     // this.app.use('/api/v1/analytics', analyticsRoutes);
 

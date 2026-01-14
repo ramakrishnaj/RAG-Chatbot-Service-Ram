@@ -1,0 +1,492 @@
+# Webhook Management API Endpoints
+# This file contains the OpenAPI documentation for webhook configuration and delivery
+
+paths:
+  /api/v1/webhooks/config:
+    post:
+      summary: Create webhook configuration
+      description: |
+        Create a new webhook configuration for a chatbot. Webhooks allow you to receive
+        real-time notifications when specific events occur (conversation ended, abandoned, etc.).
+      tags: [Webhooks]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookConfigRequest'
+            examples:
+              basic:
+                summary: Basic webhook configuration
+                value:
+                  chatbotId: "cmk5c6esx000dlpy36oi56pzr"
+                  url: "https://your-dashboard.com/api/webhook"
+                  events: ["conversation.ended"]
+              with_auth:
+                summary: With authentication headers
+                value:
+                  chatbotId: "cmk5c6esx000dlpy36oi56pzr"
+                  enabled: true
+                  url: "https://your-dashboard.com/api/webhook"
+                  events: ["conversation.ended", "conversation.abandoned"]
+                  headers:
+                    Authorization: "Bearer your_token_here"
+      responses:
+        201:
+          description: Webhook configuration created successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          webhookConfig:
+                            $ref: '#/components/schemas/WebhookConfig'
+        400:
+          description: Validation error or webhook already exists
+        404:
+          description: Chatbot not found
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /api/v1/webhooks/config/{chatbotId}:
+    get:
+      summary: Get webhook configuration
+      description: Retrieve the webhook configuration for a specific chatbot
+      tags: [Webhooks]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: chatbotId
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+          example: "cmk5c6esx000dlpy36oi56pzr"
+      responses:
+        200:
+          description: Webhook configuration retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          webhookConfig:
+                            $ref: '#/components/schemas/WebhookConfig'
+        404:
+          description: Webhook configuration not found
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+    
+    put:
+      summary: Update webhook configuration
+      description: Update an existing webhook configuration for a chatbot
+      tags: [Webhooks]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: chatbotId
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookConfigUpdateRequest'
+            examples:
+              update_url:
+                summary: Update webhook URL
+                value:
+                  url: "https://new-endpoint.com/webhook"
+              update_events:
+                summary: Update subscribed events
+                value:
+                  events: ["conversation.ended", "conversation.abandoned", "message.received"]
+              disable:
+                summary: Disable webhook
+                value:
+                  enabled: false
+      responses:
+        200:
+          description: Webhook configuration updated successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          webhookConfig:
+                            $ref: '#/components/schemas/WebhookConfig'
+        404:
+          description: Webhook configuration not found
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+    
+    delete:
+      summary: Delete webhook configuration
+      description: Delete the webhook configuration for a chatbot
+      tags: [Webhooks]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: chatbotId
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+      responses:
+        200:
+          description: Webhook configuration deleted successfully
+        404:
+          description: Webhook configuration not found
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /api/v1/webhooks/config/{chatbotId}/toggle:
+    patch:
+      summary: Toggle webhook enabled status
+      description: Quickly enable or disable a webhook without changing other settings
+      tags: [Webhooks]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: chatbotId
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled:
+                  type: boolean
+                  description: Whether to enable or disable the webhook
+                  example: true
+      responses:
+        200:
+          description: Webhook toggled successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          webhookConfig:
+                            $ref: '#/components/schemas/WebhookConfig'
+        404:
+          description: Webhook configuration not found
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /api/v1/webhooks/test/{chatbotId}:
+    post:
+      summary: Test webhook delivery
+      description: |
+        Send a test webhook to verify your configuration is working correctly.
+        This will trigger an actual HTTP request to your configured webhook URL.
+      tags: [Webhooks]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: chatbotId
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                testPayload:
+                  type: object
+                  description: Optional custom test payload to send
+                  example:
+                    customField: "test value"
+      responses:
+        200:
+          description: Test webhook result
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          success:
+                            type: boolean
+                          deliveryId:
+                            type: string
+                          status:
+                            type: integer
+                          responseTime:
+                            type: integer
+        404:
+          description: Webhook configuration not found
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /api/v1/webhooks/deliveries/{chatbotId}:
+    get:
+      summary: Get webhook delivery history
+      description: |
+        Retrieve the history of webhook deliveries for a chatbot. This includes
+        information about successful and failed deliveries, response times, and error messages.
+      tags: [Webhooks]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: chatbotId
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: Page number
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Items per page
+        - in: query
+          name: event
+          schema:
+            type: string
+            enum: [conversation.ended, conversation.abandoned, conversation.started, message.received]
+          description: Filter by event type
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [PENDING, SUCCESS, FAILED, RETRYING]
+          description: Filter by delivery status
+      responses:
+        200:
+          description: Delivery history retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          deliveries:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/WebhookDelivery'
+                          pagination:
+                            type: object
+                            properties:
+                              page:
+                                type: integer
+                              limit:
+                                type: integer
+                              total:
+                                type: integer
+                              pages:
+                                type: integer
+        404:
+          description: Webhook configuration not found
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+
+components:
+  schemas:
+    WebhookConfigRequest:
+      type: object
+      required: [chatbotId, url]
+      description: |
+        Simplified webhook configuration matching industry standards (Stripe, Retell, etc.).
+        System automatically handles: POST method, JSON payloads, retries (3 attempts with exponential backoff).
+      properties:
+        chatbotId:
+          type: string
+          description: The chatbot ID to configure webhook for
+          example: "cmk5c6esx000dlpy36oi56pzr"
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: The webhook endpoint URL (will receive POST requests with JSON body)
+          example: "https://your-dashboard.com/api/webhook"
+        enabled:
+          type: boolean
+          default: true
+          description: Whether the webhook is enabled
+        events:
+          type: array
+          items:
+            type: string
+            enum: [conversation.ended, conversation.abandoned, conversation.started, message.received]
+          minItems: 1
+          default: ["conversation.ended"]
+          description: Events to trigger webhook
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+          description: Custom HTTP headers (typically for authentication)
+          example:
+            Authorization: "Bearer token"
+
+    WebhookConfigUpdateRequest:
+      type: object
+      minProperties: 1
+      description: Partial update - provide only the fields you want to change
+      properties:
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Update webhook URL
+        enabled:
+          type: boolean
+          description: Enable/disable webhook
+        events:
+          type: array
+          items:
+            type: string
+            enum: [conversation.ended, conversation.abandoned, conversation.started, message.received]
+          minItems: 1
+          description: Update subscribed events
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+          description: Update custom headers
+
+    WebhookConfig:
+      type: object
+      description: |
+        Webhook configuration response.
+        Note: System automatically uses POST with JSON and handles retries internally.
+      properties:
+        id:
+          type: string
+          example: "clp1234567890abcdef"
+        chatbotId:
+          type: string
+          example: "cmk5c6esx000dlpy36oi56pzr"
+        enabled:
+          type: boolean
+          example: true
+          description: Whether webhook is enabled
+        url:
+          type: string
+          format: uri
+          example: "https://your-dashboard.com/api/webhook"
+          description: Webhook endpoint (receives POST with JSON)
+        events:
+          type: array
+          items:
+            type: string
+          example: ["conversation.ended", "conversation.abandoned"]
+          description: Subscribed events
+        headers:
+          type: object
+          example:
+            Authorization: "Bearer token"
+          description: Custom headers (for authentication)
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Last webhook delivery time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    WebhookDelivery:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "clp9876543210fedcba"
+        event:
+          type: string
+          example: "conversation.ended"
+        status:
+          type: string
+          enum: [PENDING, SUCCESS, FAILED, RETRYING]
+          example: "SUCCESS"
+        responseStatus:
+          type: integer
+          nullable: true
+          example: 200
+        responseTime:
+          type: integer
+          nullable: true
+          description: Response time in milliseconds
+          example: 245
+        attempts:
+          type: integer
+          example: 1
+        lastAttemptAt:
+          type: string
+          format: date-time
+          nullable: true
+        errorMessage:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time

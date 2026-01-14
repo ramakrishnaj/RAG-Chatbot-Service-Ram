@@ -1,0 +1,736 @@
+# Post-Call Data Extraction API Endpoints
+# This file contains the OpenAPI documentation for extraction configuration and analysis
+
+paths:
+  /api/v1/extraction/configs:
+    post:
+      summary: Create extraction configuration
+      description: |
+        Create a new extraction configuration. Extraction configs define custom fields to extract
+        from conversations using LLM analysis. Configs can be shared publicly and attached to multiple chatbots.
+      tags: [Extraction]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExtractionConfigCreateRequest'
+            examples:
+              basic:
+                summary: Basic extraction config
+                value:
+                  name: "customer_info_extraction"
+                  displayName: "Customer Information Extraction"
+                  description: "Extracts customer contact and appointment details"
+                  isPublic: false
+                  postCallAnalysisData:
+                    - name: "customer_name"
+                      description: "Extract the customer's full name from the conversation"
+                      type: "string"
+                      examples: []
+                    - name: "email"
+                      description: "Extract customer's email address if mentioned"
+                      type: "string"
+                      examples: ["john@example.com"]
+                    - name: "phone"
+                      description: "Extract customer's phone number if provided"
+                      type: "string"
+                      examples: ["+1234567890"]
+              retell_format:
+                summary: Retell-style extraction (matching their format)
+                value:
+                  name: "appointment_extraction"
+                  displayName: "Appointment Extraction"
+                  description: "Extracts appointment details like Retell AI"
+                  isPublic: true
+                  postCallAnalysisData:
+                    - name: "name"
+                      description: "This is the callers name"
+                      type: "string"
+                      examples: []
+                    - name: "email"
+                      description: "This is the caller's email address"
+                      type: "string"
+                      examples: []
+                    - name: "phone"
+                      description: "The phone number they give on the message"
+                      type: "string"
+                      examples: []
+                    - name: "appt_response"
+                      description: "Set their response as \"YES_SEND_LINK\" as the value for the variable \"appt_response\" in the Post Call Analysis Data"
+                      type: "string"
+                      examples: []
+                    - name: "appt_date"
+                      description: "Appointment Date"
+                      type: "string"
+                      examples: []
+                    - name: "appt_time"
+                      description: "Appointment Time"
+                      type: "string"
+                      examples: []
+      responses:
+        201:
+          description: Extraction config created successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ExtractionConfig'
+        400:
+          description: Validation error or config name already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+
+    get:
+      summary: List extraction configurations
+      description: |
+        Get a paginated list of extraction configurations. Returns user's own configs and public configs
+        (if includePublic=true). Admins can see all configs.
+      tags: [Extraction]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: Page number
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Items per page
+        - in: query
+          name: search
+          schema:
+            type: string
+          description: Search by name, displayName, or description
+        - in: query
+          name: includePublic
+          schema:
+            type: boolean
+            default: true
+          description: Include public configs from other users
+      responses:
+        200:
+          description: Extraction configs retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          configs:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/ExtractionConfig'
+                          pagination:
+                            $ref: '#/components/schemas/Pagination'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /api/v1/extraction/configs/{configId}:
+    get:
+      summary: Get extraction configuration
+      description: Retrieve a specific extraction configuration by ID
+      tags: [Extraction]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: configId
+          required: true
+          schema:
+            type: string
+          description: Extraction config ID
+          example: "ext_abc123"
+      responses:
+        200:
+          description: Extraction config retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ExtractionConfig'
+        404:
+          description: Extraction config not found or access denied
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+
+    put:
+      summary: Update extraction configuration
+      description: Update an existing extraction configuration. Only the owner can update (unless admin).
+      tags: [Extraction]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: configId
+          required: true
+          schema:
+            type: string
+          description: Extraction config ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExtractionConfigUpdateRequest'
+      responses:
+        200:
+          description: Extraction config updated successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ExtractionConfig'
+        400:
+          description: Validation error
+        404:
+          description: Extraction config not found or access denied
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+
+    delete:
+      summary: Delete extraction configuration
+      description: Delete an extraction configuration. Only the owner can delete (unless admin).
+      tags: [Extraction]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: configId
+          required: true
+          schema:
+            type: string
+          description: Extraction config ID
+      responses:
+        200:
+          description: Extraction config deleted successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          success:
+                            type: boolean
+                          message:
+                            type: string
+        404:
+          description: Extraction config not found or access denied
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /api/v1/extraction/configs/{configId}/attach:
+    post:
+      summary: Attach extraction config to chatbot
+      description: |
+        Attach an extraction configuration to a chatbot. The chatbot will use this config
+        to extract data when conversations end. Users can attach their own configs or public configs.
+      tags: [Extraction]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: configId
+          required: true
+          schema:
+            type: string
+          description: Extraction config ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [chatbotId]
+              properties:
+                chatbotId:
+                  type: string
+                  example: "cmk5c6esx000dlpy36oi56pzr"
+                isEnabled:
+                  type: boolean
+                  default: true
+                  description: Enable/disable extraction for this chatbot
+                priority:
+                  type: integer
+                  minimum: 1
+                  maximum: 10
+                  default: 5
+                  description: Priority if multiple configs attached (future use)
+      responses:
+        201:
+          description: Extraction config attached successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ChatbotExtractionConfig'
+        400:
+          description: Chatbot not found, config already attached, or access denied
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /api/v1/extraction/configs/{configId}/detach:
+    delete:
+      summary: Detach extraction config from chatbot
+      description: Remove an extraction configuration from a chatbot
+      tags: [Extraction]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: configId
+          required: true
+          schema:
+            type: string
+          description: Extraction config ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [chatbotId]
+              properties:
+                chatbotId:
+                  type: string
+                  example: "cmk5c6esx000dlpy36oi56pzr"
+      responses:
+        200:
+          description: Extraction config detached successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          success:
+                            type: boolean
+                          message:
+                            type: string
+        400:
+          description: Chatbot not found, config not attached, or access denied
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /api/v1/chatbots/{chatbotId}/extraction-configs:
+    get:
+      summary: Get chatbot's extraction configs
+      description: Get all extraction configurations attached to a specific chatbot
+      tags: [Extraction]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: chatbotId
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+          example: "cmk5c6esx000dlpy36oi56pzr"
+      responses:
+        200:
+          description: Chatbot extraction configs retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ChatbotExtractionConfig'
+        404:
+          description: Chatbot not found
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /api/v1/extraction/analysis/{conversationId}:
+    get:
+      summary: Get conversation analysis
+      description: |
+        Retrieve the extracted analysis data for a conversation. Analysis is automatically
+        generated when a conversation ends if an extraction config is attached and enabled.
+      tags: [Extraction]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: conversationId
+          required: true
+          schema:
+            type: string
+          description: Conversation ID
+          example: "conv_abc123"
+      responses:
+        200:
+          description: Analysis retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ConversationAnalysis'
+        404:
+          description: Analysis not found for this conversation
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /api/v1/extraction/analysis/{conversationId}/rerun:
+    post:
+      summary: Rerun conversation analysis
+      description: |
+        Manually trigger extraction analysis for a conversation. Useful if the extraction config
+        was updated or if you want to re-analyze with different settings.
+      tags: [Extraction]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: conversationId
+          required: true
+          schema:
+            type: string
+          description: Conversation ID
+      responses:
+        200:
+          description: Analysis rerun successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ConversationAnalysis'
+        400:
+          description: Could not rerun analysis (no messages, no config, etc.)
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+
+components:
+  schemas:
+    ExtractionConfig:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "ext_abc123"
+        name:
+          type: string
+          example: "customer_info_extraction"
+        displayName:
+          type: string
+          example: "Customer Information Extraction"
+        description:
+          type: string
+          nullable: true
+          example: "Extracts customer contact and appointment details"
+        userId:
+          type: string
+          example: "user_123"
+        ownerId:
+          type: string
+          example: "user_123"
+        isOwner:
+          type: boolean
+          example: true
+        isPublic:
+          type: boolean
+          example: false
+        isActive:
+          type: boolean
+          example: true
+        postCallAnalysisData:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldDefinition'
+          example:
+            - name: "customer_name"
+              description: "Extract the customer's full name"
+              type: "string"
+              examples: []
+            - name: "email"
+              description: "Extract customer's email address"
+              type: "string"
+              examples: ["john@example.com"]
+        usageCount:
+          type: integer
+          example: 15
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+        linkedChatbots:
+          type: array
+          items:
+            type: object
+            properties:
+              chatbotId:
+                type: string
+              chatbotTitle:
+                type: string
+              chatbotAgentName:
+                type: string
+              isActive:
+                type: boolean
+              isEnabled:
+                type: boolean
+              priority:
+                type: integer
+              linkedAt:
+                type: string
+                format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    FieldDefinition:
+      type: object
+      required: [name, description, type]
+      properties:
+        name:
+          type: string
+          example: "customer_name"
+          description: "Field identifier (snake_case)"
+        description:
+          type: string
+          example: "Extract the customer's full name from the conversation"
+          description: "Detailed instructions for LLM extraction"
+        type:
+          type: string
+          enum: [string, boolean, number]
+          example: "string"
+          description: "Field data type"
+        examples:
+          type: array
+          items:
+            type: string
+          example: ["John Smith", "Jane Doe"]
+          description: "Optional example values (for guidance)"
+
+    ExtractionConfigCreateRequest:
+      type: object
+      required: [name, displayName, postCallAnalysisData]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: '^[a-z0-9_]+$'
+          example: "customer_info_extraction"
+          description: "Unique config name (lowercase, numbers, underscores only)"
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: "Customer Information Extraction"
+        description:
+          type: string
+          maxLength: 1000
+          nullable: true
+          example: "Extracts customer contact and appointment details"
+        postCallAnalysisData:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/FieldDefinition'
+          description: "Array of fields to extract (Retell format)"
+        isPublic:
+          type: boolean
+          default: false
+          description: "Allow other users to use this config"
+
+    ExtractionConfigUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: '^[a-z0-9_]+$'
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 1000
+          nullable: true
+        postCallAnalysisData:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/FieldDefinition'
+        isPublic:
+          type: boolean
+        isActive:
+          type: boolean
+
+    ChatbotExtractionConfig:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "link_xyz789"
+        chatbotId:
+          type: string
+          example: "cmk5c6esx000dlpy36oi56pzr"
+        extractionConfig:
+          $ref: '#/components/schemas/ExtractionConfig'
+        isEnabled:
+          type: boolean
+          example: true
+        priority:
+          type: integer
+          minimum: 1
+          maximum: 10
+          example: 5
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    ConversationAnalysis:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "analysis_abc123"
+        conversationId:
+          type: string
+          example: "conv_abc123"
+        extractionConfig:
+          type: object
+          nullable: true
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+            displayName:
+              type: string
+        conversationSummary:
+          type: string
+          nullable: true
+          example: "Customer inquired about tire service appointment. Scheduled for next week."
+        conversationSuccessful:
+          type: boolean
+          nullable: true
+          example: true
+        userSentiment:
+          type: string
+          nullable: true
+          enum: [Positive, Negative, Neutral]
+          example: "Positive"
+        extractedData:
+          type: object
+          additionalProperties: true
+          example:
+            customer_name: "Frank"
+            email: ""
+            phone: "5197576522"
+            appt_response: "YES_SEND_LINK"
+            appt_date: "2026-01-20"
+        tokensUsed:
+          type: integer
+          nullable: true
+          example: 450
+        processingTime:
+          type: integer
+          nullable: true
+          example: 2300
+          description: "Processing time in milliseconds"
+        modelUsed:
+          type: string
+          nullable: true
+          example: "gpt-4o-mini"
+        createdAt:
+          type: string
+          format: date-time
+
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 20
+        total:
+          type: integer
+          example: 45
+        totalPages:
+          type: integer
+          example: 3
+
+  responses:
+    UnauthorizedError:
+      description: Unauthorized - Invalid or missing API key
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
