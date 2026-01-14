@@ -946,6 +946,26 @@ CRITICAL INSTRUCTIONS:
         logger.debug('No analysis found or error fetching analysis', { conversationId, error: error.message });
       }
 
+      // Extract visitor info from first USER message metadata if available
+      const firstUserMessage = conversation.messages.find(msg => msg.sender === 'USER');
+      const visitorInfo = { ...(conversation.visitorInfo || {}) };
+      
+      // Override with values from message metadata if available
+      if (firstUserMessage && firstUserMessage.metadata) {
+        if (firstUserMessage.metadata.ipAddress) {
+          visitorInfo.ipAddress = firstUserMessage.metadata.ipAddress;
+        }
+        if (firstUserMessage.metadata.userAgent) {
+          visitorInfo.userAgent = firstUserMessage.metadata.userAgent;
+        }
+        if (firstUserMessage.metadata.referrer) {
+          visitorInfo.referrer = firstUserMessage.metadata.referrer;
+        }
+        if (firstUserMessage.metadata.url) {
+          visitorInfo.url = firstUserMessage.metadata.url;
+        }
+      }
+
       return {
         conversationId: conversation.id,
         chatbot: conversation.chatbot,
@@ -990,7 +1010,7 @@ CRITICAL INSTRUCTIONS:
         startedAt: conversation.startedAt,
         endedAt: conversation.endedAt,
         duration: conversation.duration, // in seconds
-        visitorInfo: conversation.visitorInfo || {},
+        visitorInfo: visitorInfo,
         stats: {
           messageCount: conversation.messages.length,
           createdAt: conversation.createdAt,

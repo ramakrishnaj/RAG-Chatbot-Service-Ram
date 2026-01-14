@@ -645,7 +645,7 @@ class ChatbotService {
       // Calculate pagination
       const skip = (page - 1) * limit;
 
-      // Get conversations with message count and latest message
+      // Get conversations with message count, latest message, and first USER message for visitor info
       const [conversations, totalCount] = await Promise.all([
         this.prisma.conversation.findMany({
           where,
@@ -656,6 +656,7 @@ class ChatbotService {
                 sender: true,
                 content: true,
                 createdAt: true,
+                metadata: true, // Include metadata to extract visitor info
               },
               orderBy: { createdAt: 'desc' },
               take: 1, // Get only the latest message for preview
@@ -671,6 +672,38 @@ class ChatbotService {
         this.prisma.conversation.count({ where }),
       ]);
 
+      // For each conversation, get the first USER message to extract visitor info
+      const conversationIds = conversations.map(c => c.id);
+      
+      // Get first USER message for each conversation
+      // Using Promise.all to fetch first USER message for each conversation efficiently
+      const firstUserMessagesPromises = conversationIds.map(async (convId) => {
+        const firstUserMsg = await this.prisma.message.findFirst({
+          where: {
+            conversationId: convId,
+            sender: 'USER',
+          },
+          select: {
+            conversationId: true,
+            metadata: true,
+          },
+          orderBy: {
+            createdAt: 'asc',
+          },
+        });
+        return firstUserMsg;
+      });
+      
+      const firstUserMessages = await Promise.all(firstUserMessagesPromises);
+
+      // Create a map of conversationId -> first USER message metadata
+      const visitorInfoMap = {};
+      firstUserMessages.forEach(msg => {
+        if (msg) {
+          visitorInfoMap[msg.conversationId] = msg.metadata || {};
+        }
+      });
+
       // Filter by search term if provided
       let filteredConversations = conversations;
       if (search) {
@@ -684,22 +717,42 @@ class ChatbotService {
       }
 
       // Format response
-      const formattedConversations = filteredConversations.map(conv => ({
-        id: conv.id,
-        sessionId: conv.sessionId,
-        status: conv.status,
-        startedAt: conv.createdAt,
-        lastActivity: conv.updatedAt,
-        endedAt: conv.endedAt,
-        duration: conv.duration,
-        messageCount: conv._count.messages,
-        latestMessage: conv.messages[0] ? {
-          sender: conv.messages[0].sender,
-          content: conv.messages[0].content.substring(0, 100) + (conv.messages[0].content.length > 100 ? '...' : ''),
-          timestamp: conv.messages[0].createdAt,
-        } : null,
-        visitorInfo: conv.visitorInfo,
-      }));
+      const formattedConversations = filteredConversations.map(conv => {
+        // Extract visitor info from first USER message metadata if available
+        const firstUserMessageMetadata = visitorInfoMap[conv.id] || {};
+        const visitorInfo = { ...(conv.visitorInfo || {}) };
+        
+        // Override with values from message metadata if available
+        if (firstUserMessageMetadata.ipAddress) {
+          visitorInfo.ipAddress = firstUserMessageMetadata.ipAddress;
+        }
+        if (firstUserMessageMetadata.userAgent) {
+          visitorInfo.userAgent = firstUserMessageMetadata.userAgent;
+        }
+        if (firstUserMessageMetadata.referrer) {
+          visitorInfo.referrer = firstUserMessageMetadata.referrer;
+        }
+        if (firstUserMessageMetadata.url) {
+          visitorInfo.url = firstUserMessageMetadata.url;
+        }
+
+        return {
+          id: conv.id,
+          sessionId: conv.sessionId,
+          status: conv.status,
+          startedAt: conv.createdAt,
+          lastActivity: conv.updatedAt,
+          endedAt: conv.endedAt,
+          duration: conv.duration,
+          messageCount: conv._count.messages,
+          latestMessage: conv.messages[0] ? {
+            sender: conv.messages[0].sender,
+            content: conv.messages[0].content.substring(0, 100) + (conv.messages[0].content.length > 100 ? '...' : ''),
+            timestamp: conv.messages[0].createdAt,
+          } : null,
+          visitorInfo: visitorInfo,
+        };
+      });
 
       return {
         conversations: formattedConversations,
