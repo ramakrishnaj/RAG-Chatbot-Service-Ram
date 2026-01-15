@@ -59,6 +59,14 @@ const createToolSchema = Joi.object({
 
 // Update tool validation
 const updateToolSchema = Joi.object({
+  name: Joi.string()
+    .min(1)
+    .max(100)
+    .pattern(/^[a-zA-Z][a-zA-Z0-9_]*$/)
+    .optional()
+    .messages({
+      'string.pattern.base': 'Tool name must start with a letter and contain only letters, numbers, and underscores',
+    }),
   displayName: Joi.string()
     .min(1)
     .max(200)

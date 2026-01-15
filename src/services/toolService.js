@@ -323,6 +323,21 @@ class ToolService {
         return null;
       }
 
+      // Validate name uniqueness if name is being updated
+      if (updateData.name && updateData.name !== existingTool.name) {
+        const nameConflict = await this.prisma.tool.findFirst({
+          where: {
+            userId: existingTool.userId, // Use existing tool's userId (not the requesting user's)
+            name: updateData.name,
+            id: { not: toolId }, // Exclude the current tool
+          },
+        });
+
+        if (nameConflict) {
+          throw new Error(`Tool with name '${updateData.name}' already exists`);
+        }
+      }
+
       // Validate schema if provided
       if (updateData.schema) {
         this.validateToolSchema(updateData.schema);
