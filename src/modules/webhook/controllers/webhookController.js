@@ -21,7 +21,8 @@ class WebhookController {
    */
   async createConfig(req, res) {
     try {
-      const userId = req.user?.userId || req.headers['x-user-id'];
+      const userId = req.user?.id || req.headers['x-user-id'];
+      const isAdmin = req.user?.isAdmin || false;
       
       if (!userId) {
         throw new ApiError('User ID is required', 401, 'UNAUTHORIZED');
@@ -38,7 +39,8 @@ class WebhookController {
       const webhookConfig = await webhookService.createWebhookConfig(
         chatbotId,
         userId,
-        configData
+        configData,
+        isAdmin
       );
 
       res.status(201).json({
@@ -66,14 +68,15 @@ class WebhookController {
    */
   async getConfig(req, res) {
     try {
-      const userId = req.user?.userId || req.headers['x-user-id'];
+      const userId = req.user?.id || req.headers['x-user-id'];
+      const isAdmin = req.user?.isAdmin || false;
       const { chatbotId } = req.params;
 
       if (!userId) {
         throw new ApiError('User ID is required', 401, 'UNAUTHORIZED');
       }
 
-      const webhookConfig = await webhookService.getWebhookConfig(chatbotId, userId);
+      const webhookConfig = await webhookService.getWebhookConfig(chatbotId, userId, isAdmin);
 
       if (!webhookConfig) {
         return res.status(404).json({
@@ -109,7 +112,8 @@ class WebhookController {
    */
   async updateConfig(req, res) {
     try {
-      const userId = req.user?.userId || req.headers['x-user-id'];
+      const userId = req.user?.id || req.headers['x-user-id'];
+      const isAdmin = req.user?.isAdmin || false;
       const { chatbotId } = req.params;
 
       if (!userId) {
@@ -125,7 +129,8 @@ class WebhookController {
       const webhookConfig = await webhookService.updateWebhookConfig(
         chatbotId,
         userId,
-        value
+        value,
+        isAdmin
       );
 
       res.status(200).json({
@@ -153,7 +158,8 @@ class WebhookController {
    */
   async toggleConfig(req, res) {
     try {
-      const userId = req.user?.userId || req.headers['x-user-id'];
+      const userId = req.user?.id || req.headers['x-user-id'];
+      const isAdmin = req.user?.isAdmin || false;
       const { chatbotId } = req.params;
 
       if (!userId) {
@@ -169,7 +175,8 @@ class WebhookController {
       const webhookConfig = await webhookService.toggleWebhook(
         chatbotId,
         userId,
-        value.enabled
+        value.enabled,
+        isAdmin
       );
 
       res.status(200).json({
@@ -197,14 +204,15 @@ class WebhookController {
    */
   async deleteConfig(req, res) {
     try {
-      const userId = req.user?.userId || req.headers['x-user-id'];
+      const userId = req.user?.id || req.headers['x-user-id'];
+      const isAdmin = req.user?.isAdmin || false;
       const { chatbotId } = req.params;
 
       if (!userId) {
         throw new ApiError('User ID is required', 401, 'UNAUTHORIZED');
       }
 
-      const result = await webhookService.deleteWebhookConfig(chatbotId, userId);
+      const result = await webhookService.deleteWebhookConfig(chatbotId, userId, isAdmin);
 
       res.status(200).json({
         success: true,
@@ -230,7 +238,8 @@ class WebhookController {
    */
   async testWebhook(req, res) {
     try {
-      const userId = req.user?.userId || req.headers['x-user-id'];
+      const userId = req.user?.id || req.headers['x-user-id'];
+      const isAdmin = req.user?.isAdmin || false;
       const { chatbotId } = req.params;
 
       if (!userId) {
@@ -246,7 +255,8 @@ class WebhookController {
       const result = await webhookDeliveryService.testWebhook(
         chatbotId,
         userId,
-        value.testPayload
+        value.testPayload,
+        isAdmin
       );
 
       res.status(200).json({
@@ -274,7 +284,8 @@ class WebhookController {
    */
   async getDeliveryHistory(req, res) {
     try {
-      const userId = req.user?.userId || req.headers['x-user-id'];
+      const userId = req.user?.id || req.headers['x-user-id'];
+      const isAdmin = req.user?.isAdmin || false;
       const { chatbotId } = req.params;
 
       if (!userId) {
@@ -291,7 +302,8 @@ class WebhookController {
       const result = await webhookDeliveryService.getDeliveryHistory(
         chatbotId,
         userId,
-        options
+        options,
+        isAdmin
       );
 
       res.status(200).json({

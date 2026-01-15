@@ -246,12 +246,13 @@ class WebhookDeliveryService {
    * @param {string} chatbotId - The chatbot ID
    * @param {string} userId - The user ID (for ownership verification)
    * @param {Object} testPayload - Optional test payload
+   * @param {boolean} isAdmin - If true, bypass ownership check
    * @returns {Promise<Object>} - Test result
    */
-  async testWebhook(chatbotId, userId, testPayload = {}) {
+  async testWebhook(chatbotId, userId, testPayload = {}, isAdmin = false) {
     try {
-      // Verify ownership through webhookService
-      const webhookConfig = await webhookService.getWebhookConfig(chatbotId, userId);
+      // Verify ownership through webhookService (admins can test any chatbot's webhook)
+      const webhookConfig = await webhookService.getWebhookConfig(chatbotId, userId, isAdmin);
 
       if (!webhookConfig) {
         throw new ApiError('Webhook configuration not found', 404, 'WEBHOOK_CONFIG_NOT_FOUND');
@@ -285,14 +286,15 @@ class WebhookDeliveryService {
    * @param {string} chatbotId - The chatbot ID
    * @param {string} userId - The user ID (for ownership verification)
    * @param {Object} options - Pagination and filter options
+   * @param {boolean} isAdmin - If true, bypass ownership check
    * @returns {Promise<Object>} - Delivery history
    */
-  async getDeliveryHistory(chatbotId, userId, options = {}) {
+  async getDeliveryHistory(chatbotId, userId, options = {}, isAdmin = false) {
     try {
       if (!this.prisma) await this.initialize();
 
-      // Verify ownership
-      const webhookConfig = await webhookService.getWebhookConfig(chatbotId, userId);
+      // Verify ownership (admins can view delivery history for any chatbot)
+      const webhookConfig = await webhookService.getWebhookConfig(chatbotId, userId, isAdmin);
 
       if (!webhookConfig) {
         throw new ApiError('Webhook configuration not found', 404, 'WEBHOOK_CONFIG_NOT_FOUND');

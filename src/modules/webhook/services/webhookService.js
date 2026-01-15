@@ -24,24 +24,27 @@ class WebhookService {
    * @param {string} chatbotId - The chatbot ID
    * @param {string} userId - The user ID (for ownership verification)
    * @param {Object} configData - Webhook configuration data
+   * @param {boolean} isAdmin - If true, bypass ownership check
    * @returns {Object} - Created webhook configuration
    */
-  async createWebhookConfig(chatbotId, userId, configData) {
+  async createWebhookConfig(chatbotId, userId, configData, isAdmin = false) {
     try {
       if (!this.prisma) await this.initialize();
 
-      // Verify chatbot exists and belongs to user
-      const chatbot = await this.prisma.chatbot.findUnique({
-        where: { id: chatbotId },
+      // Build chatbot where clause - admins can configure webhooks for any chatbot, regular users only their own
+      let chatbotWhere = { id: chatbotId };
+      if (!isAdmin) {
+        chatbotWhere.userId = userId;
+      }
+
+      // Verify chatbot exists (and belongs to user if not admin)
+      const chatbot = await this.prisma.chatbot.findFirst({
+        where: chatbotWhere,
         select: { id: true, userId: true },
       });
 
       if (!chatbot) {
         throw new ApiError('Chatbot not found', 404, 'CHATBOT_NOT_FOUND');
-      }
-
-      if (chatbot.userId !== userId) {
-        throw new ApiError('Unauthorized to configure webhook for this chatbot', 403, 'FORBIDDEN');
       }
 
       // Check if webhook config already exists
@@ -91,24 +94,27 @@ class WebhookService {
    * Get webhook configuration for a chatbot
    * @param {string} chatbotId - The chatbot ID
    * @param {string} userId - The user ID (for ownership verification)
+   * @param {boolean} isAdmin - If true, bypass ownership check
    * @returns {Object|null} - Webhook configuration or null
    */
-  async getWebhookConfig(chatbotId, userId) {
+  async getWebhookConfig(chatbotId, userId, isAdmin = false) {
     try {
       if (!this.prisma) await this.initialize();
 
-      // Verify chatbot exists and belongs to user
-      const chatbot = await this.prisma.chatbot.findUnique({
-        where: { id: chatbotId },
+      // Build chatbot where clause - admins can access webhooks for any chatbot, regular users only their own
+      let chatbotWhere = { id: chatbotId };
+      if (!isAdmin) {
+        chatbotWhere.userId = userId;
+      }
+
+      // Verify chatbot exists (and belongs to user if not admin)
+      const chatbot = await this.prisma.chatbot.findFirst({
+        where: chatbotWhere,
         select: { id: true, userId: true },
       });
 
       if (!chatbot) {
         throw new ApiError('Chatbot not found', 404, 'CHATBOT_NOT_FOUND');
-      }
-
-      if (chatbot.userId !== userId) {
-        throw new ApiError('Unauthorized to access webhook configuration', 403, 'FORBIDDEN');
       }
 
       const webhookConfig = await this.prisma.webhookConfig.findUnique({
@@ -127,24 +133,27 @@ class WebhookService {
    * @param {string} chatbotId - The chatbot ID
    * @param {string} userId - The user ID (for ownership verification)
    * @param {Object} updateData - Updated webhook configuration data
+   * @param {boolean} isAdmin - If true, bypass ownership check
    * @returns {Object} - Updated webhook configuration
    */
-  async updateWebhookConfig(chatbotId, userId, updateData) {
+  async updateWebhookConfig(chatbotId, userId, updateData, isAdmin = false) {
     try {
       if (!this.prisma) await this.initialize();
 
-      // Verify chatbot exists and belongs to user
-      const chatbot = await this.prisma.chatbot.findUnique({
-        where: { id: chatbotId },
+      // Build chatbot where clause - admins can update webhooks for any chatbot, regular users only their own
+      let chatbotWhere = { id: chatbotId };
+      if (!isAdmin) {
+        chatbotWhere.userId = userId;
+      }
+
+      // Verify chatbot exists (and belongs to user if not admin)
+      const chatbot = await this.prisma.chatbot.findFirst({
+        where: chatbotWhere,
         select: { id: true, userId: true },
       });
 
       if (!chatbot) {
         throw new ApiError('Chatbot not found', 404, 'CHATBOT_NOT_FOUND');
-      }
-
-      if (chatbot.userId !== userId) {
-        throw new ApiError('Unauthorized to update webhook configuration', 403, 'FORBIDDEN');
       }
 
       // Check if config exists
@@ -186,24 +195,27 @@ class WebhookService {
    * Delete webhook configuration
    * @param {string} chatbotId - The chatbot ID
    * @param {string} userId - The user ID (for ownership verification)
+   * @param {boolean} isAdmin - If true, bypass ownership check
    * @returns {Object} - Deletion result
    */
-  async deleteWebhookConfig(chatbotId, userId) {
+  async deleteWebhookConfig(chatbotId, userId, isAdmin = false) {
     try {
       if (!this.prisma) await this.initialize();
 
-      // Verify chatbot exists and belongs to user
-      const chatbot = await this.prisma.chatbot.findUnique({
-        where: { id: chatbotId },
+      // Build chatbot where clause - admins can delete webhooks for any chatbot, regular users only their own
+      let chatbotWhere = { id: chatbotId };
+      if (!isAdmin) {
+        chatbotWhere.userId = userId;
+      }
+
+      // Verify chatbot exists (and belongs to user if not admin)
+      const chatbot = await this.prisma.chatbot.findFirst({
+        where: chatbotWhere,
         select: { id: true, userId: true },
       });
 
       if (!chatbot) {
         throw new ApiError('Chatbot not found', 404, 'CHATBOT_NOT_FOUND');
-      }
-
-      if (chatbot.userId !== userId) {
-        throw new ApiError('Unauthorized to delete webhook configuration', 403, 'FORBIDDEN');
       }
 
       // Check if config exists
@@ -243,9 +255,10 @@ class WebhookService {
    * @param {boolean} enabled - Whether to enable or disable
    * @returns {Object} - Updated webhook configuration
    */
-  async toggleWebhook(chatbotId, userId, enabled) {
+  async toggleWebhook(chatbotId, userId, enabled, isAdmin = false) {
     try {
       if (!this.prisma) await this.initialize();
+      return await this.updateWebhookConfig(chatbotId, userId, { enabled }, isAdmin);
 
       return await this.updateWebhookConfig(chatbotId, userId, { enabled });
     } catch (error) {
