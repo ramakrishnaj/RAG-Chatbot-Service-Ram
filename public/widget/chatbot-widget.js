@@ -128,16 +128,17 @@
 
         const data = await response.json();
         if (data.success) {
-          this.conversationId = data.data.conversationId;
+          this.conversationId = data.data.conversationId; // May be null if no conversation exists yet
           const resumed = data.data.resumed || false;
           
-          if (resumed) {
+          if (resumed && this.conversationId) {
             console.log('Resumed conversation:', this.conversationId);
             // Load conversation history when resuming
             await this.loadConversationHistory();
           } else {
-            console.log('Started new conversation:', this.conversationId);
-            // Show welcome message for new conversations only
+            // New session - conversation will be created on first message
+            console.log('New session initialized, conversation will be created on first message');
+            // Show welcome message for new sessions
             this.addMessage('bot', config.welcomeMessage);
           }
         }
@@ -866,10 +867,15 @@
 
     // Get bot response with streaming support
     async getBotResponse(message) {
-      if (!this.conversationId) {
-        this.addMessage('bot', "Sorry, I'm having trouble connecting. Please refresh the page and try again.");
-        return;
-      }
+      // conversationId may be null on first message - conversation will be created
+      // sessionId is always available from SESSION_ID
+
+      console.log('[WIDGET] getBotResponse called', {
+        conversationId: this.conversationId,
+        sessionId: SESSION_ID,
+        chatbotId: CHATBOT_ID,
+        apiBaseUrl: config.apiBaseUrl
+      });
 
       // Show typing indicator
       this.addMessage('bot', '', true);
@@ -877,21 +883,35 @@
       this.isLoading = true;
 
       try {
+        const requestBody = {
+          conversationId: this.conversationId || null, // May be null on first message
+          sessionId: SESSION_ID, // Always include sessionId
+          message: message,
+          stream: true, // Enable streaming
+          metadata: {
+            userAgent: navigator.userAgent,
+            url: window.location.href,
+            timestamp: new Date().toISOString()
+          }
+        };
+
+        console.log('[WIDGET] Sending message request', {
+          url: `${config.apiBaseUrl}/api/v1/widget/${CHATBOT_ID}/chat/message`,
+          body: requestBody
+        });
+
         const response = await fetch(`${config.apiBaseUrl}/api/v1/widget/${CHATBOT_ID}/chat/message`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({
-            conversationId: this.conversationId,
-            message: message,
-            stream: true, // Enable streaming
-            metadata: {
-              userAgent: navigator.userAgent,
-              url: window.location.href,
-              timestamp: new Date().toISOString()
-            }
-          })
+          body: JSON.stringify(requestBody)
+        });
+
+        console.log('[WIDGET] Response received', {
+          status: response.status,
+          statusText: response.statusText,
+          contentType: response.headers.get('content-type')
         });
 
         // Remove typing indicator
@@ -914,6 +934,12 @@
           const data = await response.json();
           if (data.success) {
             this.addMessage('bot', data.data.response);
+            // Store conversationId if it was just created (first message)
+            if (data.data.conversationId && !this.conversationId) {
+              this.conversationId = data.data.conversationId;
+              sessionStorage.setItem(`chatbot_${CHATBOT_ID}_conversationId`, this.conversationId);
+              console.log('[WIDGET] Conversation created:', this.conversationId);
+            }
           } else {
             throw new Error(data.message || 'Unknown error');
           }
@@ -991,6 +1017,12 @@
                   // Store final metadata if needed
                   if (data.messageId) {
                     messageElement.dataset.messageId = data.messageId;
+                  }
+                  // Store conversationId if it was just created (first message)
+                  if (data.conversationId && !this.conversationId) {
+                    this.conversationId = data.conversationId;
+                    sessionStorage.setItem(`chatbot_${CHATBOT_ID}_conversationId`, this.conversationId);
+                    console.log('[WIDGET] Conversation created:', this.conversationId);
                   }
                   this.scrollToBottom();
                   return;

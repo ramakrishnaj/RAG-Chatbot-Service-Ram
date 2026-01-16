@@ -118,17 +118,26 @@ class WidgetController {
   async processMessage(req, res) {
     try {
       const { chatbotId } = req.params;
-      const { conversationId, message, metadata = {}, stream = true } = req.body;
+      const { conversationId, sessionId, message, metadata = {}, stream = true } = req.body;
 
-      if (!conversationId || !message?.trim()) {
+      if (!message?.trim()) {
         return res.status(HTTP_STATUS.BAD_REQUEST).json(
-          createErrorResponse('Conversation ID and message are required', 'MISSING_REQUIRED_FIELDS')
+          createErrorResponse('Message is required', 'MISSING_REQUIRED_FIELDS')
+        );
+      }
+
+      // conversationId is optional - will be created on first message if not provided
+      // sessionId is required if conversationId is not provided
+      if (!conversationId && !sessionId) {
+        return res.status(HTTP_STATUS.BAD_REQUEST).json(
+          createErrorResponse('Either conversation ID or session ID is required', 'MISSING_REQUIRED_FIELDS')
         );
       }
 
       logger.info('Processing widget message', { 
         chatbotId, 
-        conversationId, 
+        conversationId: conversationId || 'new',
+        sessionId,
         messageLength: message.length,
         stream
       });
@@ -152,8 +161,8 @@ class WidgetController {
         res.setHeader('X-Accel-Buffering', 'no'); // Disable nginx buffering
 
         try {
-          // Stream the response
-          const stream = chatService.streamResponse(conversationId, message, enrichedMetadata);
+          // Stream the response - pass chatbotId and sessionId if conversationId is not provided
+          const stream = chatService.streamResponse(conversationId || null, message, enrichedMetadata, chatbotId, sessionId);
           
           for await (const chunk of stream) {
             if (chunk.type === 'token') {
@@ -191,7 +200,7 @@ class WidgetController {
         }
       } else {
         // Non-streaming fallback (original behavior)
-        const result = await chatService.processMessage(conversationId, message, enrichedMetadata);
+        const result = await chatService.processMessage(conversationId || null, message, enrichedMetadata, chatbotId, sessionId);
 
         return res.json(
           createApiResponse(true, 'Message processed successfully', {

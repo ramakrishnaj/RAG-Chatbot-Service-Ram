@@ -54,16 +54,14 @@ class ChatService {
         },
       });
 
-      // If found recent active conversation, resume it
+      // If found recent active conversation, return it for resuming
       if (existingConversation) {
-        logger.info(`Resuming conversation ${existingConversation.id} for session ${actualSessionId}`);
-        
-        // Get chat chain
-        const chatChain = await this.getChatChain(chatbot);
+        logger.info(`Found existing conversation ${existingConversation.id} for session ${actualSessionId}`);
         
         return {
           conversationId: existingConversation.id,
           resumed: true,
+          sessionId: actualSessionId,
           chatbot: {
             id: chatbot.id,
             title: chatbot.title,
@@ -73,52 +71,17 @@ class ChatService {
             appearance: chatbot.appearance,
             settings: chatbot.settings,
           },
-          chain: chatChain,
         };
       }
 
-      // No recent conversation found, create new one
-      const conversationId = uuidv4();
-      const conversation = await this.prisma.conversation.create({
-          data: {
-            id: conversationId,
-            chatbotId,
-            sessionId: actualSessionId,
-            status: 'ACTIVE',
-            visitorInfo: {
-              userAgent: null,
-              ipAddress: null,
-              referrer: null,
-            },
-          },
-        });
-
-      logger.info(`Created new conversation ${conversationId} for session ${actualSessionId}`);
-
-      // Save welcome message as first BOT message in conversation history
-      if (chatbot.welcomeMessage && chatbot.welcomeMessage.trim()) {
-        await this.prisma.message.create({
-          data: {
-            id: uuidv4(),
-            conversationId: conversation.id,
-            sender: 'BOT',
-            content: chatbot.welcomeMessage,
-            metadata: {
-              type: 'welcome',
-              model: chatbot.aiConfig?.model || 'gpt-4o-mini',
-              timestamp: new Date().toISOString(),
-            },
-          },
-        });
-        logger.info(`Saved welcome message for conversation ${conversation.id}`);
-      }
-
-      // Get or create chat chain
-      const chatChain = await this.getChatChain(chatbot);
+      // No recent conversation found - don't create one yet
+      // Conversation will be created when first user message is sent
+      logger.info(`No existing conversation for session ${actualSessionId}, will create on first message`);
 
       return {
-        conversationId,
+        conversationId: null, // No conversation created yet
         resumed: false,
+        sessionId: actualSessionId,
         chatbot: {
           id: chatbot.id,
           title: chatbot.title,
@@ -128,7 +91,6 @@ class ChatService {
           appearance: chatbot.appearance,
           settings: chatbot.settings,
         },
-        chain: chatChain,
       };
 
     } catch (error) {
@@ -140,7 +102,7 @@ class ChatService {
   /**
    * Process a chat message
    */
-  async processMessage(conversationId, message, metadata = {}) {
+  async processMessage(conversationId, message, metadata = {}, chatbotId = null, sessionId = null) {
     try {
       // Periodically clean up stale conversations (every ~10th message)
       // This is a lightweight check that runs occasionally
@@ -150,20 +112,92 @@ class ChatService {
         });
       }
 
-      // Get conversation
-      const conversation = await this.prisma.conversation.findUnique({
-        where: { id: conversationId },
-        include: {
-          chatbot: true,
-          messages: {
-            orderBy: { createdAt: 'desc' },
-            take: 10, // Last 10 messages for context
-          },
-        },
-      });
+      let conversation = null;
+      let actualConversationId = conversationId;
 
-      if (!conversation) {
-        throw new Error('Conversation not found');
+      // If conversationId is not provided, create a new conversation
+      if (!actualConversationId) {
+        if (!chatbotId || !sessionId) {
+          throw new Error('Chatbot ID and Session ID are required when conversation ID is not provided');
+        }
+
+        // Get chatbot configuration
+        const chatbot = await this.prisma.chatbot.findUnique({
+          where: { 
+            id: chatbotId,
+            isActive: true,
+            isPublished: true,
+          },
+        });
+
+        if (!chatbot) {
+          throw new Error('Chatbot not found or not active');
+        }
+
+        // Create new conversation
+        actualConversationId = uuidv4();
+        const newConversation = await this.prisma.conversation.create({
+          data: {
+            id: actualConversationId,
+            chatbotId,
+            sessionId,
+            status: 'ACTIVE',
+            visitorInfo: {
+              userAgent: metadata.userAgent || null,
+              ipAddress: metadata.ipAddress || null,
+              referrer: metadata.referrer || null,
+            },
+          },
+        });
+
+        logger.info(`Created new conversation ${actualConversationId} for session ${sessionId} on first message`);
+
+        // Save welcome message as first BOT message in conversation history
+        // This welcome message will be included in the chat history sent to the LLM
+        if (chatbot.welcomeMessage && chatbot.welcomeMessage.trim()) {
+          await this.prisma.message.create({
+            data: {
+              id: uuidv4(),
+              conversationId: newConversation.id,
+              sender: 'BOT',
+              content: chatbot.welcomeMessage,
+              metadata: {
+                type: 'welcome',
+                model: chatbot.aiConfig?.model || 'gpt-4o-mini',
+                timestamp: new Date().toISOString(),
+              },
+            },
+          });
+          logger.info(`Saved welcome message for conversation ${newConversation.id} - will be included in LLM context`);
+        }
+
+        // Fetch the conversation with chatbot and messages for processing
+        conversation = await this.prisma.conversation.findUnique({
+          where: { id: actualConversationId },
+          include: {
+            chatbot: true,
+            messages: {
+              orderBy: { createdAt: 'desc' },
+              take: 10, // Last 10 messages for context
+            },
+          },
+        });
+      } else {
+        // Get existing conversation
+        conversation = await this.prisma.conversation.findUnique({
+          where: { id: actualConversationId },
+          include: {
+            chatbot: true,
+            messages: {
+              orderBy: { createdAt: 'desc' },
+              take: 10, // Last 10 messages for context
+            },
+          },
+        });
+
+        if (!conversation) {
+          throw new Error('Conversation not found');
+        }
       }
 
       if (conversation.status === 'ENDED') {
@@ -178,7 +212,7 @@ class ChatService {
       const userMessage = await this.prisma.message.create({
         data: {
           id: uuidv4(),
-          conversationId,
+          conversationId: actualConversationId,
           sender: 'USER',
           content: message,
           metadata: metadata || {},
@@ -193,7 +227,7 @@ class ChatService {
       const assistantMessage = await this.prisma.message.create({
         data: {
           id: assistantMessageId,
-          conversationId,
+          conversationId: actualConversationId,
           sender: 'BOT',
           content: '', // Placeholder - will be updated with actual response
           metadata: {
@@ -253,12 +287,12 @@ class ChatService {
       });
 
       // Update conversation stats
-      await this.updateConversationStats(conversationId);
+      await this.updateConversationStats(actualConversationId);
 
       return {
         messageId: assistantMessage.id,
         response,
-        conversationId,
+        conversationId: actualConversationId,
         timestamp: assistantMessage.createdAt,
         ipAddress: metadata.ipAddress || null,
         toolCalls: messageWithAudit.toolCalls.map(tc => ({
@@ -420,11 +454,14 @@ Behavior Guidelines:
       chatHistory.push(['human', message]);
 
       // Log chat history for debugging
+      const hasWelcomeMessage = conversationHistory?.some(msg => msg.sender === 'BOT' && msg.metadata?.type === 'welcome');
       logger.info('📝 Chat History passed to LLM', {
         historyLength: chatHistory.length,
         messageId,
         firstMessage: chatHistory.length > 0 ? chatHistory[0] : null,
-        lastMessage: chatHistory.length > 0 ? chatHistory[chatHistory.length - 1] : null
+        lastMessage: chatHistory.length > 0 ? chatHistory[chatHistory.length - 1] : null,
+        includesWelcomeMessage: hasWelcomeMessage || false,
+        welcomeMessageInHistory: hasWelcomeMessage ? conversationHistory.find(msg => msg.metadata?.type === 'welcome')?.content : null
       });
 
       // If chatbot has tools, use LangChain function calling
@@ -452,22 +489,97 @@ Behavior Guidelines:
    * Generate streaming response for widget
    * Returns an async generator that yields tokens
    */
-  async *streamResponse(conversationId, message, metadata = {}) {
+  async *streamResponse(conversationId, message, metadata = {}, chatbotId = null, sessionId = null) {
     try {
-      // Get conversation
-      const conversation = await this.prisma.conversation.findUnique({
-        where: { id: conversationId },
-        include: {
-          chatbot: true,
-          messages: {
-            orderBy: { createdAt: 'desc' },
-            take: 10,
-          },
-        },
-      });
+      let conversation = null;
+      let actualConversationId = conversationId;
 
-      if (!conversation) {
-        throw new Error('Conversation not found');
+      // If conversationId is not provided, create a new conversation
+      if (!actualConversationId) {
+        if (!chatbotId || !sessionId) {
+          throw new Error('Chatbot ID and Session ID are required when conversation ID is not provided');
+        }
+
+        // Get chatbot configuration
+        const chatbot = await this.prisma.chatbot.findUnique({
+          where: { 
+            id: chatbotId,
+            isActive: true,
+            isPublished: true,
+          },
+        });
+
+        if (!chatbot) {
+          throw new Error('Chatbot not found or not active');
+        }
+
+        // Create new conversation
+        actualConversationId = uuidv4();
+        const newConversation = await this.prisma.conversation.create({
+          data: {
+            id: actualConversationId,
+            chatbotId,
+            sessionId,
+            status: 'ACTIVE',
+            visitorInfo: {
+              userAgent: metadata.userAgent || null,
+              ipAddress: metadata.ipAddress || null,
+              referrer: metadata.referrer || null,
+            },
+          },
+        });
+
+        logger.info(`Created new conversation ${actualConversationId} for session ${sessionId} on first message (streaming)`);
+
+        // Save welcome message as first BOT message in conversation history
+        if (chatbot.welcomeMessage && chatbot.welcomeMessage.trim()) {
+          await this.prisma.message.create({
+            data: {
+              id: uuidv4(),
+              conversationId: newConversation.id,
+              sender: 'BOT',
+              content: chatbot.welcomeMessage,
+              metadata: {
+                type: 'welcome',
+                model: chatbot.aiConfig?.model || 'gpt-4o-mini',
+                timestamp: new Date().toISOString(),
+              },
+            },
+          });
+          logger.info(`Saved welcome message for conversation ${newConversation.id}`);
+        }
+
+        // Fetch the conversation with chatbot and messages for processing
+        conversation = await this.prisma.conversation.findUnique({
+          where: { id: actualConversationId },
+          include: {
+            chatbot: true,
+            messages: {
+              orderBy: { createdAt: 'desc' },
+              take: 10,
+            },
+          },
+        });
+      } else {
+        // Get existing conversation
+        conversation = await this.prisma.conversation.findUnique({
+          where: { id: actualConversationId },
+          include: {
+            chatbot: true,
+            messages: {
+              orderBy: { createdAt: 'desc' },
+              take: 10,
+            },
+          },
+        });
+
+        if (!conversation) {
+          throw new Error('Conversation not found');
+        }
+      }
+
+      if (conversation.status === 'ENDED') {
+        throw new Error('Conversation has ended');
       }
 
       if (!conversation.chatbot.isActive) {
@@ -478,7 +590,7 @@ Behavior Guidelines:
       const userMessage = await this.prisma.message.create({
         data: {
           id: uuidv4(),
-          conversationId,
+          conversationId: actualConversationId,
           sender: 'USER',
           content: message,
           metadata: metadata || {},
@@ -492,7 +604,7 @@ Behavior Guidelines:
       const assistantMessage = await this.prisma.message.create({
         data: {
           id: assistantMessageId,
-          conversationId,
+          conversationId: actualConversationId,
           sender: 'BOT',
           content: '',
           metadata: {
@@ -742,13 +854,13 @@ Behavior Guidelines:
       }));
 
       // Update conversation stats
-      await this.updateConversationStats(conversationId);
+      await this.updateConversationStats(actualConversationId);
 
       // Yield final metadata
       yield { 
         type: 'done', 
         messageId: assistantMessageId,
-        conversationId,
+        conversationId: actualConversationId,
         timestamp: new Date().toISOString(),
         ipAddress: metadata.ipAddress || null,
         toolCalls,
@@ -1076,6 +1188,17 @@ CRITICAL INSTRUCTIONS:
         };
       }
 
+      // Check if there are any USER messages in the conversation
+      // Only send webhook if there's at least one user message (not just welcome message)
+      const userMessageCount = await this.prisma.message.count({
+        where: {
+          conversationId,
+          sender: 'USER',
+        },
+      });
+
+      const hasUserMessages = userMessageCount > 0;
+
       const endedAt = new Date();
       
       // For timeout-based endings, use updatedAt (last activity) for duration
@@ -1110,21 +1233,29 @@ CRITICAL INSTRUCTIONS:
         reason,
         status,
         duration: `${durationSeconds}s`,
+        hasUserMessages,
+        userMessageCount,
       });
 
-      // Process extraction first (wait for it), then send webhook with analysis included
-      let analysis = null;
-      try {
-        analysis = await this.processExtraction(conversationId);
-      } catch (err) {
-        logger.warn('Failed to process extraction:', err.message);
-        // Continue even if extraction fails - send webhook without analysis
+      // Only process extraction and send webhook if there are user messages
+      // Skip if conversation only has welcome message (no actual user interaction)
+      if (hasUserMessages) {
+        // Process extraction first (wait for it), then send webhook with analysis included
+        let analysis = null;
+        try {
+          analysis = await this.processExtraction(conversationId);
+        } catch (err) {
+          logger.warn('Failed to process extraction:', err.message);
+          // Continue even if extraction fails - send webhook without analysis
+        }
+
+        // Send webhook notification with analysis included (if available)
+        this.sendEndConversationWebhook(conversation.chatbotId, conversationId, reason, analysis).catch(err => {
+          logger.warn('Failed to send end conversation webhook:', err.message);
+        });
+      } else {
+        logger.info(`Skipping webhook for conversation ${conversationId} - no user messages (only welcome message)`);
       }
-
-      // Send webhook notification with analysis included (if available)
-      this.sendEndConversationWebhook(conversation.chatbotId, conversationId, reason, analysis).catch(err => {
-        logger.warn('Failed to send end conversation webhook:', err.message);
-      });
 
       return {
         success: true,
@@ -1133,6 +1264,7 @@ CRITICAL INSTRUCTIONS:
         duration: durationSeconds,
         reason,
         status,
+        hasUserMessages,
       };
 
     } catch (error) {
