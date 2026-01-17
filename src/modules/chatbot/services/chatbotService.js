@@ -829,6 +829,107 @@ class ChatbotService {
       throw error;
     }
   }
+
+  /**
+   * Delete a single conversation
+   * @param {string} conversationId - Conversation ID
+   * @param {string} userId - User ID
+   * @param {boolean} isAdmin - If true, bypass ownership check
+   * @param {string} chatbotId - Optional chatbot ID to verify conversation belongs to this chatbot
+   * @returns {Promise<boolean>} - True if deleted, false if not found
+   */
+  async deleteConversation(conversationId, userId, isAdmin = false, chatbotId = null) {
+    try {
+      if (!this.prisma) await this.initialize();
+
+      // Get conversation with chatbot to verify ownership
+      const conversation = await this.prisma.conversation.findUnique({
+        where: { id: conversationId },
+        include: {
+          chatbot: {
+            select: {
+              id: true,
+              userId: true,
+            },
+          },
+        },
+      });
+
+      if (!conversation) {
+        return false;
+      }
+
+      // Verify conversation belongs to the specified chatbot (if provided)
+      if (chatbotId && conversation.chatbotId !== chatbotId) {
+        throw new Error('Conversation does not belong to the specified chatbot');
+      }
+
+      // Check ownership (admin can delete any conversation, regular users only their own chatbot's conversations)
+      if (!isAdmin && conversation.chatbot.userId !== userId) {
+        throw new Error('Unauthorized: You do not have permission to delete this conversation');
+      }
+
+      // Delete conversation (cascade will delete messages, toolCalls, ragRetrievals, and analysis)
+      await this.prisma.conversation.delete({
+        where: { id: conversationId },
+      });
+
+      logger.info('Conversation deleted successfully', {
+        conversationId,
+        userId,
+        chatbotId: conversation.chatbot.id,
+      });
+
+      return true;
+    } catch (error) {
+      logger.error('Error deleting conversation:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Delete all conversations for a chatbot
+   * @param {string} chatbotId - Chatbot ID
+   * @param {string} userId - User ID
+   * @param {boolean} isAdmin - If true, bypass ownership check
+   * @returns {Promise<object>} - Object with deletedCount
+   */
+  async deleteAllChatbotConversations(chatbotId, userId, isAdmin = false) {
+    try {
+      if (!this.prisma) await this.initialize();
+
+      // Verify chatbot exists and user has permission (admin can delete any chatbot's conversations, regular users only their own)
+      const chatbot = await this.getChatbotById(chatbotId, userId, isAdmin);
+      if (!chatbot) {
+        return null;
+      }
+
+      // Count conversations before deletion
+      const countBefore = await this.prisma.conversation.count({
+        where: { chatbotId },
+      });
+
+      // Delete all conversations for this chatbot (cascade will delete messages, toolCalls, ragRetrievals, and analysis)
+      const deleteResult = await this.prisma.conversation.deleteMany({
+        where: { chatbotId },
+      });
+
+      logger.info('All chatbot conversations deleted successfully', {
+        chatbotId,
+        userId,
+        deletedCount: deleteResult.count,
+      });
+
+      return {
+        deletedCount: deleteResult.count,
+        chatbotId,
+        chatbotTitle: chatbot.title,
+      };
+    } catch (error) {
+      logger.error('Error deleting all chatbot conversations:', error);
+      throw error;
+    }
+  }
 }
 
 module.exports = new ChatbotService();

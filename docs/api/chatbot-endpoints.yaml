@@ -730,6 +730,134 @@ paths:
         429:
           $ref: '#/components/responses/RateLimitError'
 
+    delete:
+      summary: Delete all conversations for a chatbot
+      description: |
+        Permanently delete all conversations for a specific chatbot.
+        
+        **Warning:** This action cannot be undone. All messages, tool calls, RAG retrievals, and analysis data will be permanently deleted.
+        
+        **Regular Users:** Can only delete conversations for chatbots they own.
+        
+        **Admin Users:** Can delete conversations for any chatbot (requires admin API key and admin user ID).
+      tags: [Chatbots]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+          example: "clm123abc456"
+      responses:
+        200:
+          description: Conversations deleted successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          deletedCount:
+                            type: integer
+                            description: Number of conversations deleted
+                            example: 25
+                          chatbotId:
+                            type: string
+                            example: "clm123abc456"
+                          chatbotTitle:
+                            type: string
+                            example: "Customer Support Bot"
+        404:
+          $ref: '#/components/responses/NotFoundError'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        403:
+          $ref: '#/components/responses/ForbiddenError'
+        429:
+          $ref: '#/components/responses/RateLimitError'
+
+  /api/v1/chatbots/{chatbotId}/conversations/{conversationId}:
+    delete:
+      summary: Delete a single conversation
+      description: |
+        Permanently delete a specific conversation by ID.
+        
+        **Warning:** This action cannot be undone. All messages, tool calls, RAG retrievals, and analysis data for this conversation will be permanently deleted.
+        
+        **Regular Users:** Can only delete conversations for chatbots they own.
+        
+        **Admin Users:** Can delete any conversation (requires admin API key and admin user ID).
+      tags: [Chatbots]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: chatbotId
+          required: true
+          schema:
+            type: string
+          description: Chatbot ID
+          example: "clm123abc456"
+        - in: path
+          name: conversationId
+          required: true
+          schema:
+            type: string
+          description: Conversation ID
+          example: "conv_abc123def456"
+      responses:
+        200:
+          description: Conversation deleted successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: boolean
+                        example: true
+        404:
+          description: Conversation not found
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorResponse'
+                  - type: object
+                    properties:
+                      code:
+                        example: CONVERSATION_NOT_FOUND
+                      message:
+                        example: Conversation not found
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        403:
+          description: Unauthorized to delete this conversation
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorResponse'
+                  - type: object
+                    properties:
+                      code:
+                        example: UNAUTHORIZED
+                      message:
+                        example: You do not have permission to delete this conversation
+        429:
+          $ref: '#/components/responses/RateLimitError'
+
 components:
   responses:
     UnauthorizedError:

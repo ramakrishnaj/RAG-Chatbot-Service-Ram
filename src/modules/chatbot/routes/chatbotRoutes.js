@@ -60,4 +60,14 @@ router.get('/:id/conversations',
   chatbotController.getChatbotConversations
 );
 
+// Delete single conversation (must come before delete all)
+router.delete('/:chatbotId/conversations/:conversationId', 
+  chatbotController.deleteConversation
+);
+
+// Delete all conversations for a chatbot
+router.delete('/:id/conversations', 
+  chatbotController.deleteAllChatbotConversations
+);
+
 module.exports = router;

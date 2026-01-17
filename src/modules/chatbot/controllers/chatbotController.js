@@ -657,6 +657,90 @@ class ChatbotController {
       );
     }
   }
+
+  /**
+   * Delete a single conversation
+   * DELETE /api/v1/chatbots/:chatbotId/conversations/:conversationId
+   */
+  async deleteConversation(req, res) {
+    try {
+      const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
+      const { chatbotId, conversationId } = req.params;
+
+      if (!conversationId) {
+        return res.status(HTTP_STATUS.BAD_REQUEST).json(
+          createErrorResponse('Conversation ID is required', 'MISSING_CONVERSATION_ID')
+        );
+      }
+
+      logger.info('Deleting conversation', { 
+        userId, 
+        isAdmin,
+        chatbotId,
+        conversationId 
+      });
+
+      const deleted = await chatbotService.deleteConversation(conversationId, userId, isAdmin, chatbotId);
+
+      if (!deleted) {
+        return res.status(HTTP_STATUS.NOT_FOUND).json(
+          createErrorResponse('Conversation not found', 'CONVERSATION_NOT_FOUND')
+        );
+      }
+
+      res.json(
+        createApiResponse(true, 'Conversation deleted successfully')
+      );
+    } catch (error) {
+      logger.error('Error in deleteConversation controller:', error);
+      
+      if (error.message.includes('Unauthorized')) {
+        return res.status(HTTP_STATUS.FORBIDDEN).json(
+          createErrorResponse(error.message, 'UNAUTHORIZED')
+        );
+      }
+
+      res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json(
+        createErrorResponse(MESSAGES.INTERNAL_ERROR, 'DELETE_CONVERSATION_ERROR')
+      );
+    }
+  }
+
+  /**
+   * Delete all conversations for a chatbot
+   * DELETE /api/v1/chatbots/:id/conversations
+   */
+  async deleteAllChatbotConversations(req, res) {
+    try {
+      const userId = req.user.id;
+      const isAdmin = req.user.isAdmin || false;
+      const chatbotId = req.params.id;
+
+      logger.info('Deleting all chatbot conversations', { 
+        userId, 
+        isAdmin,
+        chatbotId 
+      });
+
+      const result = await chatbotService.deleteAllChatbotConversations(chatbotId, userId, isAdmin);
+
+      if (!result) {
+        return res.status(HTTP_STATUS.NOT_FOUND).json(
+          createErrorResponse(MESSAGES.CHATBOT_NOT_FOUND, 'CHATBOT_NOT_FOUND')
+        );
+      }
+
+      res.json(
+        createApiResponse(result, `Successfully deleted ${result.deletedCount} conversation(s)`)
+      );
+    } catch (error) {
+      logger.error('Error in deleteAllChatbotConversations controller:', error);
+      res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json(
+        createErrorResponse(MESSAGES.INTERNAL_ERROR, 'DELETE_CONVERSATIONS_ERROR')
+      );
+    }
+  }
 }
 
 module.exports = new ChatbotController();
