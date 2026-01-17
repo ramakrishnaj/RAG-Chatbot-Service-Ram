@@ -645,24 +645,38 @@ class ChatbotService {
       // Calculate pagination
       const skip = (page - 1) * limit;
 
-      // Get conversations with message count, latest message, and first USER message for visitor info
+      // Get conversations with full message details including toolCalls and ragRetrievals
       const [conversations, totalCount] = await Promise.all([
         this.prisma.conversation.findMany({
           where,
           include: {
             messages: {
+              orderBy: { createdAt: 'asc' },
+              include: {
+                toolCalls: {
+                  include: {
+                    tool: {
+                      select: {
+                        id: true,
+                        name: true,
+                        displayName: true,
+                        description: true,
+                      },
+                    },
+                  },
+                  orderBy: { createdAt: 'asc' },
+                },
+                ragRetrievals: {
+                  orderBy: { createdAt: 'asc' },
+                },
+              },
+            },
+            chatbot: {
               select: {
                 id: true,
-                sender: true,
-                content: true,
-                createdAt: true,
-                metadata: true, // Include metadata to extract visitor info
+                title: true,
+                agentName: true,
               },
-              orderBy: { createdAt: 'desc' },
-              take: 1, // Get only the latest message for preview
-            },
-            _count: {
-              select: { messages: true },
             },
           },
           orderBy: { createdAt: 'desc' },
@@ -672,85 +686,127 @@ class ChatbotService {
         this.prisma.conversation.count({ where }),
       ]);
 
-      // For each conversation, get the first USER message to extract visitor info
-      const conversationIds = conversations.map(c => c.id);
-      
-      // Get first USER message for each conversation
-      // Using Promise.all to fetch first USER message for each conversation efficiently
-      const firstUserMessagesPromises = conversationIds.map(async (convId) => {
-        const firstUserMsg = await this.prisma.message.findFirst({
-          where: {
-            conversationId: convId,
-            sender: 'USER',
-          },
-          select: {
-            conversationId: true,
-            metadata: true,
-          },
-          orderBy: {
-            createdAt: 'asc',
-          },
-        });
-        return firstUserMsg;
-      });
-      
-      const firstUserMessages = await Promise.all(firstUserMessagesPromises);
-
-      // Create a map of conversationId -> first USER message metadata
-      const visitorInfoMap = {};
-      firstUserMessages.forEach(msg => {
-        if (msg) {
-          visitorInfoMap[msg.conversationId] = msg.metadata || {};
-        }
-      });
-
       // Filter by search term if provided
       let filteredConversations = conversations;
       if (search) {
         filteredConversations = conversations.filter(conv => {
-          const latestMessage = conv.messages[0];
+          const searchLower = search.toLowerCase();
           return (
-            conv.sessionId.toLowerCase().includes(search.toLowerCase()) ||
-            (latestMessage && latestMessage.content.toLowerCase().includes(search.toLowerCase()))
+            conv.sessionId.toLowerCase().includes(searchLower) ||
+            conv.messages.some(msg => msg.content.toLowerCase().includes(searchLower))
           );
         });
       }
 
-      // Format response
+      // Get analysis for all conversations in parallel
+      const extractionService = require('../../extraction/services/extractionService');
+      const analysisPromises = filteredConversations.map(async (conv) => {
+        try {
+          const analysis = await extractionService.getConversationAnalysis(conv.id);
+          return { conversationId: conv.id, analysis };
+        } catch (error) {
+          logger.debug('No analysis found for conversation', { conversationId: conv.id, error: error.message });
+          return { conversationId: conv.id, analysis: null };
+        }
+      });
+      const analysesResults = await Promise.all(analysisPromises);
+      const analysisMap = {};
+      analysesResults.forEach(({ conversationId, analysis }) => {
+        analysisMap[conversationId] = analysis;
+      });
+
+      // Format response to match single conversation endpoint structure
       const formattedConversations = filteredConversations.map(conv => {
         // Extract visitor info from first USER message metadata if available
-        const firstUserMessageMetadata = visitorInfoMap[conv.id] || {};
+        const firstUserMessage = conv.messages.find(msg => msg.sender === 'USER');
         const visitorInfo = { ...(conv.visitorInfo || {}) };
         
         // Override with values from message metadata if available
-        if (firstUserMessageMetadata.ipAddress) {
-          visitorInfo.ipAddress = firstUserMessageMetadata.ipAddress;
-        }
-        if (firstUserMessageMetadata.userAgent) {
-          visitorInfo.userAgent = firstUserMessageMetadata.userAgent;
-        }
-        if (firstUserMessageMetadata.referrer) {
-          visitorInfo.referrer = firstUserMessageMetadata.referrer;
-        }
-        if (firstUserMessageMetadata.url) {
-          visitorInfo.url = firstUserMessageMetadata.url;
+        if (firstUserMessage && firstUserMessage.metadata) {
+          if (firstUserMessage.metadata.ipAddress) {
+            visitorInfo.ipAddress = firstUserMessage.metadata.ipAddress;
+          }
+          if (firstUserMessage.metadata.userAgent) {
+            visitorInfo.userAgent = firstUserMessage.metadata.userAgent;
+          }
+          if (firstUserMessage.metadata.referrer) {
+            visitorInfo.referrer = firstUserMessage.metadata.referrer;
+          }
+          if (firstUserMessage.metadata.url) {
+            visitorInfo.url = firstUserMessage.metadata.url;
+          }
         }
 
+        const analysis = analysisMap[conv.id];
+
         return {
-          id: conv.id,
-          sessionId: conv.sessionId,
+          conversationId: conv.id,
+          chatbot: conv.chatbot,
+          messages: conv.messages.map(msg => ({
+            id: msg.id,
+            sender: msg.sender,
+            content: msg.content,
+            timestamp: msg.createdAt,
+            metadata: msg.metadata,
+            toolCalls: msg.toolCalls.map(tc => ({
+              id: tc.id,
+              tool: {
+                id: tc.tool.id,
+                name: tc.tool.name,
+                displayName: tc.tool.displayName,
+                description: tc.tool.description,
+              },
+              functionName: tc.functionName,
+              parameters: tc.parameters,
+              result: tc.result,
+              status: tc.status,
+              duration: tc.duration,
+              error: tc.error,
+              executedAt: tc.createdAt,
+            })),
+            ragRetrievals: msg.ragRetrievals.map(rr => ({
+              id: rr.id,
+              query: rr.query,
+              retrievedChunks: rr.retrievedChunks,
+              totalDocumentsSearched: rr.totalDocumentsSearched,
+              totalChunksRetrieved: rr.totalChunksRetrieved,
+              averageSimilarity: rr.averageSimilarity,
+              contextLength: rr.contextLength,
+              status: rr.status,
+              duration: rr.duration,
+              error: rr.error,
+              retrievedAt: rr.createdAt,
+            })),
+          })),
           status: conv.status,
-          startedAt: conv.createdAt,
-          lastActivity: conv.updatedAt,
+          startedAt: conv.startedAt || conv.createdAt,
           endedAt: conv.endedAt,
           duration: conv.duration,
-          messageCount: conv._count.messages,
-          latestMessage: conv.messages[0] ? {
-            sender: conv.messages[0].sender,
-            content: conv.messages[0].content.substring(0, 100) + (conv.messages[0].content.length > 100 ? '...' : ''),
-            timestamp: conv.messages[0].createdAt,
-          } : null,
           visitorInfo: visitorInfo,
+          stats: {
+            messageCount: conv.messages.length,
+            createdAt: conv.createdAt,
+            lastMessageAt: conv.updatedAt,
+            totalToolCalls: conv.messages.reduce((sum, msg) => sum + msg.toolCalls.length, 0),
+            totalRAGRetrievals: conv.messages.reduce((sum, msg) => sum + msg.ragRetrievals.length, 0),
+          },
+          analysis: analysis ? {
+            conversationSummary: analysis.conversationSummary,
+            conversationSuccessful: analysis.conversationSuccessful,
+            userSentiment: analysis.userSentiment,
+            extractedData: analysis.extractedData,
+            extractionConfig: analysis.extractionConfig ? {
+              id: analysis.extractionConfig.id,
+              name: analysis.extractionConfig.name,
+              displayName: analysis.extractionConfig.displayName,
+            } : null,
+            metadata: {
+              tokensUsed: analysis.tokensUsed,
+              processingTime: analysis.processingTime,
+              modelUsed: analysis.modelUsed,
+              createdAt: analysis.createdAt,
+            },
+          } : null,
         };
       });
 
