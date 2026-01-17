@@ -254,7 +254,7 @@
         }
 
         .chatbot-widget-header {
-          background: linear-gradient(135deg, ${config.appearance.primaryColor}, ${config.appearance.primaryColorHover});
+          background-color: ${config.appearance.primaryColor};
           color: white;
           padding: 20px;
           text-align: center;
