@@ -178,7 +178,7 @@ class ChatService {
             chatbot: true,
             messages: {
               orderBy: { createdAt: 'desc' },
-              take: 10, // Last 10 messages for context
+              // Fetch all messages - no limit to preserve full conversation context
             },
           },
         });
@@ -190,7 +190,7 @@ class ChatService {
             chatbot: true,
             messages: {
               orderBy: { createdAt: 'desc' },
-              take: 10, // Last 10 messages for context
+              // Fetch all messages - no limit to preserve full conversation context
             },
           },
         });
@@ -436,12 +436,11 @@ Behavior Guidelines:
       const chatHistory = [];
       
       if (conversationHistory && conversationHistory.length > 0) {
-        // Get last 8 messages (4 exchanges) for context, excluding the current user message
-        const recentMessages = conversationHistory
-          .slice(0, 8)
-          .reverse(); // Reverse to get chronological order
+        // Pass complete conversation history to maintain context
+        // Reverse to get chronological order (oldest first)
+        const allMessages = conversationHistory.reverse();
 
-        for (const msg of recentMessages) {
+        for (const msg of allMessages) {
           if (msg.sender === 'USER') {
             chatHistory.push(['human', msg.content]);
           } else if (msg.sender === 'BOT') {
@@ -457,11 +456,13 @@ Behavior Guidelines:
       const hasWelcomeMessage = conversationHistory?.some(msg => msg.sender === 'BOT' && msg.metadata?.type === 'welcome');
       logger.info('📝 Chat History passed to LLM', {
         historyLength: chatHistory.length,
+        totalMessagesInConversation: conversationHistory?.length || 0,
         messageId,
         firstMessage: chatHistory.length > 0 ? chatHistory[0] : null,
         lastMessage: chatHistory.length > 0 ? chatHistory[chatHistory.length - 1] : null,
         includesWelcomeMessage: hasWelcomeMessage || false,
-        welcomeMessageInHistory: hasWelcomeMessage ? conversationHistory.find(msg => msg.metadata?.type === 'welcome')?.content : null
+        welcomeMessageInHistory: hasWelcomeMessage ? conversationHistory.find(msg => msg.metadata?.type === 'welcome')?.content : null,
+        note: 'Complete conversation history is now passed to maintain full context'
       });
 
       // If chatbot has tools, use LangChain function calling
@@ -556,7 +557,7 @@ Behavior Guidelines:
             chatbot: true,
             messages: {
               orderBy: { createdAt: 'desc' },
-              take: 10,
+              // Fetch all messages - no limit to preserve full conversation context
             },
           },
         });
@@ -568,7 +569,7 @@ Behavior Guidelines:
             chatbot: true,
             messages: {
               orderBy: { createdAt: 'desc' },
-              take: 10,
+              // Fetch all messages - no limit to preserve full conversation context
             },
           },
         });
@@ -624,11 +625,11 @@ Behavior Guidelines:
       // Format conversation history
       const chatHistory = [];
       if (conversation.messages && conversation.messages.length > 0) {
-        const recentMessages = conversation.messages
-          .slice(0, 8)
-          .reverse();
+        // Pass complete conversation history to maintain context
+        // Reverse to get chronological order (oldest first)
+        const allMessages = conversation.messages.reverse();
 
-        for (const msg of recentMessages) {
+        for (const msg of allMessages) {
           if (msg.sender === 'USER') {
             chatHistory.push(['human', msg.content]);
           } else if (msg.sender === 'BOT') {
