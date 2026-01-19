@@ -22,6 +22,7 @@ model Chatbot {
   prompts         Json     @default("[]")
   analytics       Json     @default("{}")
   widgetConfig    Json     @default("{}") @map("widget_config")
+  phoneAgentUrl   String?  @map("phone_agent_url") @db.Text
   isActive        Boolean  @default(true) @map("is_active")
   isPublished     Boolean  @default(false) @map("is_published")
   embedCode       String?  @map("embed_code")

@@ -1313,6 +1313,12 @@ CRITICAL INSTRUCTIONS:
       // Dynamically require to avoid circular dependency
       const webhookDeliveryService = require('../../webhook/services/webhookDeliveryService');
 
+      // Get chatbot to include phoneAgentUrl in payload
+      const chatbot = await this.prisma.chatbot.findUnique({
+        where: { id: chatbotId },
+        select: { phoneAgentUrl: true },
+      });
+
       const event = reason === 'timeout' ? 'conversation.abandoned' : 'conversation.ended';
       
       const payload = {
@@ -1321,6 +1327,7 @@ CRITICAL INSTRUCTIONS:
         chatbotId,
         conversationId,
         action: 'endnotification',
+        phoneAgentUrl: chatbot?.phoneAgentUrl || null,
         timestamp: new Date().toISOString(),
       };
 
@@ -1378,6 +1385,12 @@ CRITICAL INSTRUCTIONS:
         return;
       }
 
+      // Get chatbot to include phoneAgentUrl in payload
+      const chatbot = await this.prisma.chatbot.findUnique({
+        where: { id: conversation.chatbotId },
+        select: { phoneAgentUrl: true },
+      });
+
       // Dynamically require to avoid circular dependency
       const webhookDeliveryService = require('../../webhook/services/webhookDeliveryService');
 
@@ -1386,6 +1399,7 @@ CRITICAL INSTRUCTIONS:
         chatbotId: conversation.chatbotId,
         conversationId,
         endedAt: conversation.endedAt?.toISOString() || new Date().toISOString(),
+        phoneAgentUrl: chatbot?.phoneAgentUrl || null,
         analysis: {
           conversation_summary: analysis.conversationSummary,
           conversation_successful: analysis.conversationSuccessful,

@@ -88,6 +88,27 @@ const createChatbotSchema = Joi.object({
     .messages({
       'string.max': 'System prompt must not exceed 50000 characters',
     }),
+
+  phoneAgentUrl: Joi.string()
+    .allow(null, '')
+    .custom((value, helpers) => {
+      // If value is null or empty string, allow it
+      if (!value || value === '') {
+        return null;
+      }
+      // If value is provided, validate it's a valid URI
+      try {
+        new URL(value);
+        return value;
+      } catch (error) {
+        return helpers.error('string.uri', { value });
+      }
+    })
+    .default(null)
+    .optional()
+    .messages({
+      'string.uri': 'Phone Agent URL must be a valid URL',
+    }),
 });
 
 /**
@@ -160,6 +181,27 @@ const updateChatbotSchema = Joi.object({
     .trim()
     .messages({
       'string.max': 'System prompt must not exceed 50000 characters',
+    }),
+
+  phoneAgentUrl: Joi.string()
+    .allow(null, '')
+    .custom((value, helpers) => {
+      // If value is null or empty string, allow it
+      if (!value || value === '') {
+        return null;
+      }
+      // If value is provided, validate it's a valid URI
+      try {
+        new URL(value);
+        return value;
+      } catch (error) {
+        return helpers.error('string.uri', { value });
+      }
+    })
+    .default(null)
+    .optional()
+    .messages({
+      'string.uri': 'Phone Agent URL must be a valid URL',
     }),
 }).min(1).messages({
   'object.min': 'At least one field must be provided for update',

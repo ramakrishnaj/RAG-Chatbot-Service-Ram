@@ -38,6 +38,7 @@ class ChatbotService {
         inactivityTimeout,       // Inactivity Timeout (minutes)
         timezone,                // Time Zone
         systemPrompt,            // The prompt
+        phoneAgentUrl,           // Phone Agent URL
       } = chatbotData;
 
       // Prepare appearance settings
@@ -85,6 +86,7 @@ class ChatbotService {
           settings,
           aiConfig,
           widgetConfig,
+          phoneAgentUrl: phoneAgentUrl || null,
           prompts: [], // Start with empty prompts array
           analytics: {
             trackingCode: '',
@@ -245,6 +247,7 @@ class ChatbotService {
             title: true,
             agentName: true,
             welcomeMessage: true,
+            phoneAgentUrl: true,
             isActive: true,
             isPublished: true,
             createdAt: true,
@@ -299,6 +302,7 @@ class ChatbotService {
         inactivityTimeout,
         timezone,
         systemPrompt,
+        phoneAgentUrl,
       } = updateData;
 
       // Prepare update data
@@ -309,6 +313,7 @@ class ChatbotService {
       if (agentName !== undefined) data.agentName = agentName;
       if (welcomeMessage !== undefined) data.welcomeMessage = welcomeMessage;
       if (placeholderText !== undefined) data.placeholderText = placeholderText;
+      if (phoneAgentUrl !== undefined) data.phoneAgentUrl = phoneAgentUrl || null;
 
       // Update appearance if color fields are provided
       if (primaryColor !== undefined || primaryColorHover !== undefined) {
@@ -387,6 +392,7 @@ class ChatbotService {
         inactivityTimeout,
         timezone,
         systemPrompt,
+        phoneAgentUrl,
         // Allow direct updates to nested objects if provided
         appearance,
         settings,
@@ -402,6 +408,7 @@ class ChatbotService {
       if (agentName !== undefined) data.agentName = agentName;
       if (welcomeMessage !== undefined) data.welcomeMessage = welcomeMessage;
       if (placeholderText !== undefined) data.placeholderText = placeholderText;
+      if (phoneAgentUrl !== undefined) data.phoneAgentUrl = phoneAgentUrl || null;
 
       // Update appearance if color fields are provided
       if (primaryColor !== undefined || primaryColorHover !== undefined) {
