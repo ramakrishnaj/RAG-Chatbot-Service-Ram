@@ -118,6 +118,21 @@ const createRateLimiter = (options = {}) => {
     skipSuccessfulRequests: false,
     skipFailedRequests: false,
     
+    // Skip health checks and system endpoints
+    skip: (req) => {
+      // Skip health checks
+      if (req.path === '/health' || req.path === '/version') {
+        return true;
+      }
+      // Skip if it's a health check user agent (Render, monitoring tools)
+      const userAgent = req.get('User-Agent') || '';
+      if (userAgent.includes('Render') || userAgent.includes('healthcheck') || userAgent === '') {
+        // Only skip if it's a health check endpoint
+        return req.path === '/health' || req.path === '/version';
+      }
+      return false;
+    },
+    
     // Use Redis store if available
     store: redisManager.isHealthy() ? new RedisStore() : undefined,
   };
@@ -147,6 +162,7 @@ const chatRateLimiter = createRateLimiter({
 
 /**
  * Widget API rate limiter (more permissive)
+ * Uses sessionId when available for better tracking of individual users
  */
 const widgetRateLimiter = createRateLimiter({
   windowMs: RATE_LIMITS.WIDGET_API.WINDOW_MS,
@@ -155,6 +171,16 @@ const widgetRateLimiter = createRateLimiter({
     'Too many widget requests, please try again later.',
     'WIDGET_RATE_LIMIT_EXCEEDED'
   ),
+  // Use sessionId for widget endpoints when available (better than IP for shared IPs)
+  keyGenerator: (req) => {
+    // Try to use sessionId from body or query for widget endpoints
+    const sessionId = req.body?.sessionId || req.query?.sessionId;
+    if (sessionId) {
+      return `widget_session:${sessionId}`;
+    }
+    // Fallback to IP
+    return `widget_ip:${req.ip}`;
+  },
 });
 
 /**
@@ -192,13 +218,15 @@ const slowDownMiddleware = slowDown({
  */
 const adaptiveRateLimiter = (req, res, next) => {
   const path = req.path;
+  const originalUrl = req.originalUrl || '';
   
   // Apply different rate limits based on endpoint
-  if (path.startsWith('/api/chat')) {
+  // Check both path and originalUrl to handle route mounting
+  if (path.startsWith('/v1/chat') || originalUrl.includes('/api/v1/chat')) {
     return chatRateLimiter(req, res, next);
   }
   
-  if (path.startsWith('/widget')) {
+  if (path.startsWith('/v1/widget') || originalUrl.includes('/api/v1/widget')) {
     return widgetRateLimiter(req, res, next);
   }
   

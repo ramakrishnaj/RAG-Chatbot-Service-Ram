@@ -132,15 +132,15 @@ const ANALYTICS_EVENTS = {
 const RATE_LIMITS = {
   GENERAL_API: {
     WINDOW_MS: 15 * 60 * 1000, // 15 minutes
-    MAX_REQUESTS: 100,
+    MAX_REQUESTS: 1000,
   },
   CHAT_API: {
     WINDOW_MS: 1 * 60 * 1000, // 1 minute
-    MAX_REQUESTS: 30,
+    MAX_REQUESTS: 300,
   },
   WIDGET_API: {
     WINDOW_MS: 1 * 60 * 1000, // 1 minute
-    MAX_REQUESTS: 60,
+    MAX_REQUESTS: 200, // Increased for widget endpoints (public, multiple users per IP)
   },
 };
 
