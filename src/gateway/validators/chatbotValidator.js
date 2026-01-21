@@ -198,7 +198,6 @@ const updateChatbotSchema = Joi.object({
         return helpers.error('string.uri', { value });
       }
     })
-    .default(null)
     .optional()
     .messages({
       'string.uri': 'Phone Agent URL must be a valid URL',

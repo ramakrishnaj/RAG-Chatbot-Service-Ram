@@ -535,8 +535,7 @@
 
     // Bind event listeners
     bindEvents() {
-      console.log('[WIDGET] Binding events...');
-      console.log('[WIDGET] Close button element:', this.elements.closeBtn);
+
       
       // Toggle chat
       this.elements.icon.addEventListener('click', () => this.toggleChat());
@@ -580,7 +579,6 @@
 
       // End conversation when page is closed/refreshed
       window.addEventListener('beforeunload', () => {
-        console.log('[WIDGET] Page unloading, ending conversation...');
         // Use sendBeacon for reliable delivery during page unload
         if (this.conversationId) {
           const endpointUrl = `${config.apiBaseUrl}/api/v1/widget/${CHATBOT_ID}/chat/${this.conversationId}/end`;
@@ -593,7 +591,6 @@
           if (navigator.sendBeacon) {
             const blob = new Blob([data], { type: 'application/json' });
             navigator.sendBeacon(endpointUrl, blob);
-            console.log('[WIDGET] Sent beacon to end conversation');
           } else {
             // Fallback for browsers that don't support sendBeacon
             fetch(endpointUrl, {
@@ -638,8 +635,6 @@
 
     // Close chat
     async closeChat() {
-      console.log('[WIDGET] closeChat() called, conversationId:', this.conversationId);
-      
       this.elements.container.classList.remove('show');
       this.isOpen = false;
       this.clearInactivityTimer();
@@ -651,12 +646,10 @@
     // End the current conversation (separated for reusability)
     async endCurrentConversation() {
       if (!this.conversationId) {
-        console.log('[WIDGET] No conversation to end');
         return;
       }
 
       const conversationIdToEnd = this.conversationId;
-      console.log('[WIDGET] Ending conversation:', conversationIdToEnd);
 
       try {
         const response = await fetch(`${config.apiBaseUrl}/api/v1/widget/${CHATBOT_ID}/chat/${conversationIdToEnd}/end`, {
@@ -670,11 +663,9 @@
           }),
         });
 
-        console.log('[WIDGET] End conversation response status:', response.status);
 
         if (response.ok) {
           const data = await response.json();
-          console.log('[WIDGET] Conversation ended successfully:', data);
         } else {
           console.warn('[WIDGET] Failed to end conversation, status:', response.status);
         }
@@ -867,15 +858,7 @@
 
     // Get bot response with streaming support
     async getBotResponse(message) {
-      // conversationId may be null on first message - conversation will be created
-      // sessionId is always available from SESSION_ID
 
-      console.log('[WIDGET] getBotResponse called', {
-        conversationId: this.conversationId,
-        sessionId: SESSION_ID,
-        chatbotId: CHATBOT_ID,
-        apiBaseUrl: config.apiBaseUrl
-      });
 
       // Show typing indicator
       this.addMessage('bot', '', true);
@@ -895,23 +878,12 @@
           }
         };
 
-        console.log('[WIDGET] Sending message request', {
-          url: `${config.apiBaseUrl}/api/v1/widget/${CHATBOT_ID}/chat/message`,
-          body: requestBody
-        });
-
         const response = await fetch(`${config.apiBaseUrl}/api/v1/widget/${CHATBOT_ID}/chat/message`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(requestBody)
-        });
-
-        console.log('[WIDGET] Response received', {
-          status: response.status,
-          statusText: response.statusText,
-          contentType: response.headers.get('content-type')
         });
 
         // Remove typing indicator
@@ -938,7 +910,6 @@
             if (data.data.conversationId && !this.conversationId) {
               this.conversationId = data.data.conversationId;
               sessionStorage.setItem(`chatbot_${CHATBOT_ID}_conversationId`, this.conversationId);
-              console.log('[WIDGET] Conversation created:', this.conversationId);
             }
           } else {
             throw new Error(data.message || 'Unknown error');
