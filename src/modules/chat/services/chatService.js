@@ -354,7 +354,7 @@ class ChatService {
       }
 
       // Get system prompt
-      const systemPrompt = this.buildSystemPrompt(chatbot);
+      const systemPrompt = await this.buildSystemPrompt(chatbot);
 
       // Get attached tools
       const chatbotTools = await this.getChatbotTools(chatbot.id);
@@ -395,12 +395,32 @@ class ChatService {
   /**
    * Build system prompt for chatbot
    */
-  buildSystemPrompt(chatbot) {
+  async buildSystemPrompt(chatbot) {
     let systemPrompt = `You are ${chatbot.agentName}, a helpful AI assistant.`;
 
     // Add custom system prompt if available
     if (chatbot.aiConfig?.systemPrompt) {
       systemPrompt = chatbot.aiConfig.systemPrompt;
+    }
+
+    // Prepend global prompts (system-level reusable prompts)
+    try {
+      const globalPrompts = await this.getActiveGlobalPromptsForChatbot(chatbot);
+      if (globalPrompts.length > 0) {
+        const globalText = globalPrompts
+          .map((p, idx) => `${idx + 1}. ${p.content}`.trim())
+          .filter(Boolean)
+          .join('\n');
+
+        if (globalText) {
+          systemPrompt = `Global System Instructions:\n${globalText}\n\n${systemPrompt}`;
+        }
+      }
+    } catch (error) {
+      logger.warn('Failed to load global prompts for chatbot', {
+        chatbotId: chatbot?.id,
+        error: error.message,
+      });
     }
 
     // Add custom prompts/instructions
@@ -422,6 +442,58 @@ Behavior Guidelines:
 - Follow any specific instructions provided above`;
 
     return systemPrompt;
+  }
+
+  /**
+   * Get active global prompts that apply to this chatbot.
+   * Rules:
+   * - Only prompts owned by the chatbot owner (chatbot.userId)
+   * - Must be isActive = true
+   * - Included if applyToAllChatbots = true OR explicitly attached via ChatbotGlobalPrompt
+   * - Ordered: applyToAll first (stable), then attached by priority desc, createdAt asc
+   */
+  async getActiveGlobalPromptsForChatbot(chatbot) {
+    if (!chatbot?.userId) return [];
+
+    // Apply-to-all prompts
+    const [applyToAll, attached] = await Promise.all([
+      this.prisma.globalPrompt.findMany({
+        where: {
+          userId: chatbot.userId,
+          isActive: true,
+          applyToAllChatbots: true,
+        },
+        orderBy: [{ updatedAt: 'desc' }],
+        select: { id: true, name: true, content: true, applyToAllChatbots: true },
+      }),
+      this.prisma.chatbotGlobalPrompt.findMany({
+        where: {
+          chatbotId: chatbot.id,
+          globalPrompt: {
+            userId: chatbot.userId,
+            isActive: true,
+          },
+        },
+        orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }],
+        select: {
+          priority: true,
+          globalPrompt: {
+            select: { id: true, name: true, content: true, applyToAllChatbots: true },
+          },
+        },
+      }),
+    ]);
+
+    const attachedPrompts = attached.map((x) => x.globalPrompt);
+
+    // De-duplicate (applyToAll + attached could overlap)
+    const merged = new Map();
+    for (const p of [...applyToAll, ...attachedPrompts]) {
+      if (!p?.id) continue;
+      if (!merged.has(p.id)) merged.set(p.id, p);
+    }
+
+    return Array.from(merged.values());
   }
 
   /**
@@ -659,7 +731,7 @@ Behavior Guidelines:
           streaming: true,
         });
 
-        const systemPrompt = this.buildSystemPrompt(conversation.chatbot);
+        const systemPrompt = await this.buildSystemPrompt(conversation.chatbot);
         const linkedDocuments = await this.getLinkedDocuments(conversation.chatbot.id);
         let ragContext = '';
 
@@ -760,7 +832,7 @@ Behavior Guidelines:
         }));
 
         // Add system message with RAG context if available
-        const systemPrompt = this.buildSystemPrompt(conversation.chatbot);
+        const systemPrompt = await this.buildSystemPrompt(conversation.chatbot);
         if (ragContext) {
           messages.unshift({
             role: 'system',
@@ -899,7 +971,7 @@ Behavior Guidelines:
       });
 
       // Create system prompt for the agent
-      const systemPrompt = this.buildSystemPrompt(chatbot);
+      const systemPrompt = await this.buildSystemPrompt(chatbot);
       
       // Check if chatbot has linked documents for RAG
       const linkedDocuments = await this.getLinkedDocuments(chatbot.id);

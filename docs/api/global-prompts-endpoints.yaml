@@ -1,0 +1,268 @@
+# Global Prompts API Endpoints
+# Reusable system prompts that can be attached to one or more chatbots
+
+paths:
+  /api/v1/global-prompts:
+    get:
+      summary: List global prompts
+      description: |
+        Retrieve a paginated list of global system prompts.
+        
+        **Regular Users:** Returns only global prompts owned by the authenticated user.
+        
+        **Admin Users:** Returns all global prompts from all users (requires admin API key and admin user ID).
+      tags: [GlobalPrompts]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - in: query
+          name: search
+          schema:
+            type: string
+            maxLength: 120
+          description: Search by prompt name or content
+        - in: query
+          name: isActive
+          schema:
+            type: boolean
+          description: Filter by active status
+      responses:
+        200:
+          description: Global prompts retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          globalPrompts:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/GlobalPrompt'
+                          pagination:
+                            type: object
+                            properties:
+                              page:
+                                type: integer
+                                example: 1
+                              limit:
+                                type: integer
+                                example: 50
+                              total:
+                                type: integer
+                                example: 10
+                              pages:
+                                type: integer
+                                example: 1
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        429:
+          $ref: '#/components/responses/RateLimitError'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+    post:
+      summary: Create a global prompt
+      description: |
+        Create a reusable system prompt. You can optionally attach it to specific chatbots,
+        or set `applyToAllChatbots=true` to automatically apply it to all chatbots owned by the user.
+      tags: [GlobalPrompts]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GlobalPromptCreateRequest'
+            examples:
+              attach_to_some_chatbots:
+                summary: Attach to specific chatbots
+                value:
+                  name: "Compliance rules"
+                  content: "Never request passwords. Redact sensitive data."
+                  isActive: true
+                  applyToAllChatbots: false
+                  chatbotIds: ["clp_chatbot_1", "clp_chatbot_2"]
+              apply_to_all_chatbots:
+                summary: Apply to all chatbots
+                value:
+                  name: "Global tone"
+                  content: "Be concise and professional."
+                  isActive: true
+                  applyToAllChatbots: true
+      responses:
+        201:
+          description: Global prompt created successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          globalPrompt:
+                            $ref: '#/components/schemas/GlobalPrompt'
+        400:
+          $ref: '#/components/responses/ValidationError'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        429:
+          $ref: '#/components/responses/RateLimitError'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/global-prompts/{id}:
+    get:
+      summary: Get global prompt by ID
+      description: |
+        Retrieve a single global prompt.
+        
+        **Regular Users:** Can only access global prompts they own.
+        
+        **Admin Users:** Can access any global prompt by ID (requires admin API key and admin user ID).
+      tags: [GlobalPrompts]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+          description: Global prompt ID
+      responses:
+        200:
+          description: Global prompt retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          globalPrompt:
+                            $ref: '#/components/schemas/GlobalPrompt'
+        404:
+          $ref: '#/components/responses/NotFoundError'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        429:
+          $ref: '#/components/responses/RateLimitError'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+    put:
+      summary: Update global prompt
+      description: |
+        Update a global prompt. If `chatbotIds` is provided, it **replaces all existing attachments**
+        for that prompt.
+      tags: [GlobalPrompts]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+          description: Global prompt ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GlobalPromptUpdateRequest'
+            examples:
+              update_content:
+                summary: Update content only
+                value:
+                  content: "Updated instruction text..."
+              replace_attachments:
+                summary: Replace attachments
+                value:
+                  chatbotIds: ["clp_chatbot_3"]
+      responses:
+        200:
+          description: Global prompt updated successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          globalPrompt:
+                            $ref: '#/components/schemas/GlobalPrompt'
+        400:
+          $ref: '#/components/responses/ValidationError'
+        404:
+          $ref: '#/components/responses/NotFoundError'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        429:
+          $ref: '#/components/responses/RateLimitError'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+
+    delete:
+      summary: Delete global prompt
+      description: |
+        Permanently delete a global prompt. Any chatbot attachments are removed automatically.
+      tags: [GlobalPrompts]
+      security:
+        - ApiKeyAuth: []
+        - UserIdAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+          description: Global prompt ID
+      responses:
+        200:
+          description: Global prompt deleted successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        404:
+          $ref: '#/components/responses/NotFoundError'
+        401:
+          $ref: '#/components/responses/UnauthorizedError'
+        429:
+          $ref: '#/components/responses/RateLimitError'
+        500:
+          $ref: '#/components/responses/InternalServerError'
+

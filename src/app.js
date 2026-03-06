@@ -443,6 +443,10 @@ class ChatbotMicroservice {
     
     const chatRoutes = require('./modules/chat/routes/chatRoutes');
     this.app.use('/api/v1/chat', chatRoutes);
+
+    // Global prompt routes (reusable system prompts)
+    const globalPromptRoutes = require('./modules/globalPrompts/routes/globalPromptRoutes');
+    this.app.use('/api/v1/global-prompts', globalPromptRoutes);
     
     // Document Library routes
     const libraryRoutes = require('./modules/library/routes/libraryRoutes');

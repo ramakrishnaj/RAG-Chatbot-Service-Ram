@@ -260,6 +260,45 @@ All API responses follow a consistent format:
           }
         }
       },
+
+      // Global Prompt schemas
+      GlobalPrompt: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', example: 'clp1234567890abcdef' },
+          userId: { type: 'string', example: 'user_123' },
+          name: { type: 'string', example: 'Compliance rules' },
+          content: { type: 'string', example: 'Always follow GDPR. Do not request passwords.' },
+          isActive: { type: 'boolean', example: true },
+          applyToAllChatbots: { type: 'boolean', example: false },
+          chatbotIds: { type: 'array', items: { type: 'string' }, example: ['clp_chatbot_1', 'clp_chatbot_2'] },
+          createdAt: { type: 'string', format: 'date-time' },
+          updatedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+
+      GlobalPromptCreateRequest: {
+        type: 'object',
+        required: ['name', 'content'],
+        properties: {
+          name: { type: 'string', minLength: 1, maxLength: 120, example: 'Company tone' },
+          content: { type: 'string', minLength: 1, maxLength: 50000, example: 'You are concise, polite, and professional.' },
+          isActive: { type: 'boolean', default: true },
+          applyToAllChatbots: { type: 'boolean', default: false },
+          chatbotIds: { type: 'array', items: { type: 'string' }, default: [], description: 'Optional: attach prompt to these chatbots' },
+        },
+      },
+
+      GlobalPromptUpdateRequest: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', minLength: 1, maxLength: 120 },
+          content: { type: 'string', minLength: 1, maxLength: 50000 },
+          isActive: { type: 'boolean' },
+          applyToAllChatbots: { type: 'boolean' },
+          chatbotIds: { type: 'array', items: { type: 'string' }, description: 'If provided, replaces all attachments' },
+        },
+      },
       
     }
   },

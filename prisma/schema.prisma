@@ -36,10 +36,59 @@ model Chatbot {
   ragRetrievals            RAGRetrieval[]
   webhookConfig            WebhookConfig?
   chatbotExtractionConfigs ChatbotExtractionConfig[]
+  globalPrompts            ChatbotGlobalPrompt[]
 
   @@index([userId])
   @@index([isActive, isPublished])
   @@map("chatbots")
+}
+
+// Global system prompts reusable across chatbots
+model GlobalPrompt {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Owner
+  userId String @map("user_id")
+
+  // Prompt info
+  name    String @db.VarChar(120)
+  content String @db.Text
+
+  // Behavior
+  isActive          Boolean @default(true) @map("is_active")
+  applyToAllChatbots Boolean @default(false) @map("apply_to_all_chatbots")
+
+  metadata Json @default("{}")
+
+  // Relations
+  chatbots ChatbotGlobalPrompt[]
+
+  @@unique([userId, name])
+  @@index([userId, isActive])
+  @@index([userId, applyToAllChatbots, isActive])
+  @@map("global_prompts")
+}
+
+// Chatbot-GlobalPrompt Relationship (Many-to-Many)
+model ChatbotGlobalPrompt {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  chatbotId      String       @map("chatbot_id")
+  chatbot        Chatbot      @relation(fields: [chatbotId], references: [id], onDelete: Cascade)
+  globalPromptId String       @map("global_prompt_id")
+  globalPrompt   GlobalPrompt @relation(fields: [globalPromptId], references: [id], onDelete: Cascade)
+
+  // Ordering (optional; higher first)
+  priority Int @default(5)
+
+  @@unique([chatbotId, globalPromptId])
+  @@index([chatbotId])
+  @@index([globalPromptId])
+  @@map("chatbot_global_prompts")
 }
 
 model Conversation {
