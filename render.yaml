@@ -13,11 +13,12 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
-      # Database - Will be auto-populated from PostgreSQL service
+      # Database - Supabase connection string (Transaction Pooler, port 6543)
       - key: DATABASE_URL
-        fromDatabase:
-          name: chatbot-db
-          property: connectionString
+        sync: false # Set manually in Render dashboard from Supabase
+      # Database - Supabase direct connection for migrations (port 5432)
+      - key: DIRECT_URL
+        sync: false # Set manually in Render dashboard from Supabase
       # Redis - Will be auto-populated from Redis service
       - key: REDIS_HOST
         fromService:
@@ -61,11 +62,12 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
-      # Database - Same as web service
+      # Database - Supabase connection string (Transaction Pooler, port 6543)
       - key: DATABASE_URL
-        fromDatabase:
-          name: chatbot-db
-          property: connectionString
+        sync: false # Set manually in Render dashboard from Supabase
+      # Database - Supabase direct connection for migrations (port 5432)
+      - key: DIRECT_URL
+        sync: false # Set manually in Render dashboard from Supabase
       # Redis - Same as web service
       - key: REDIS_HOST
         fromService:
@@ -107,10 +109,5 @@ services:
     maxmemoryPolicy: allkeys-lru
     ipAllowList: [] # Allow connections from Render services only
 
-databases:
-  # PostgreSQL Database
-  - name: chatbot-db
-    plan: free # Options: free, basic-256mb, basic-1gb, basic-4gb, pro-4gb, etc.
-    databaseName: chatbot_microservice
-    user: chatbot_user
+# Using Supabase for PostgreSQL — no Render-managed database needed
 
