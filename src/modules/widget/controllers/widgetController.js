@@ -5,6 +5,7 @@
 
 const chatbotService = require('../../chatbot/services/chatbotService');
 const chatService = require('../../chat/services/chatService');
+const liveChatService = require('../../liveChat/services/liveChatService');
 const logger = require('../../../utils/logger');
 const { createApiResponse, createErrorResponse } = require('../../../utils/helpers');
 const { HTTP_STATUS, MESSAGES } = require('../../../utils/constants');
@@ -94,6 +95,7 @@ class WidgetController {
         createApiResponse(true, 'Chat session initialized successfully', {
           conversationId: chatSession.conversationId,
           resumed: chatSession.resumed || false,
+          handoffStatus: chatSession.handoffStatus || 'NONE',
           welcomeMessage: chatSession.chatbot?.welcomeMessage || null,
           chatbot: {
             id: chatbot.id,
@@ -178,6 +180,7 @@ class WidgetController {
                 ipAddress: chunk.ipAddress,
                 toolCalls: chunk.toolCalls || [],
                 ragRetrievals: chunk.ragRetrievals || [],
+                handoff: chunk.handoff || null,
               })}\n\n`);
               res.end();
               return;
@@ -211,6 +214,7 @@ class WidgetController {
             ipAddress: result.ipAddress,
             toolCalls: result.toolCalls || [],
             ragRetrievals: result.ragRetrievals || [],
+            handoff: result.handoff || null,
           })
         );
       }
@@ -264,6 +268,44 @@ class WidgetController {
       logger.error('Error in getConversationHistory:', error);
       return res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json(
         createErrorResponse(MESSAGES.INTERNAL_SERVER_ERROR, 'HISTORY_RETRIEVAL_ERROR')
+      );
+    }
+  }
+
+  /**
+   * Poll for human agent replies and handoff status
+   * GET /api/v1/widget/:chatbotId/chat/:conversationId/updates?sessionId=&after=
+   */
+  async getUpdates(req, res) {
+    try {
+      const { chatbotId, conversationId } = req.params;
+      const { sessionId, after } = req.query;
+
+      if (!sessionId) {
+        return res.status(HTTP_STATUS.BAD_REQUEST).json(
+          createErrorResponse('Session ID is required', 'MISSING_REQUIRED_FIELDS')
+        );
+      }
+
+      const afterDate = after ? new Date(after) : null;
+      const updates = await liveChatService.getWidgetUpdates(
+        chatbotId,
+        conversationId,
+        sessionId,
+        afterDate && !isNaN(afterDate.getTime()) ? afterDate : null
+      );
+
+      return res.json(createApiResponse(true, 'Updates retrieved successfully', updates));
+
+    } catch (error) {
+      if (error.statusCode === HTTP_STATUS.NOT_FOUND) {
+        return res.status(HTTP_STATUS.NOT_FOUND).json(
+          createErrorResponse('Conversation not found', 'CONVERSATION_NOT_FOUND')
+        );
+      }
+      logger.error('Error in getUpdates:', error);
+      return res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json(
+        createErrorResponse(MESSAGES.INTERNAL_ERROR, 'UPDATES_RETRIEVAL_ERROR')
       );
     }
   }

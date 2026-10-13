@@ -106,6 +106,13 @@ model Conversation {
   analyticsData Json               @default("{}") @map("analytics_data")
   customFields  Json               @default("{}") @map("custom_fields")
 
+  // Human agent handoff (live chat)
+  handoffStatus      HandoffStatus @default(NONE) @map("handoff_status")
+  handoffRequestedAt DateTime?     @map("handoff_requested_at")
+  handoffAcceptedAt  DateTime?     @map("handoff_accepted_at")
+  assignedAgentId    String?       @map("assigned_agent_id")
+  assignedAgentName  String?       @map("assigned_agent_name") @db.VarChar(100)
+
   // Relations
   chatbot  Chatbot               @relation(fields: [chatbotId], references: [id], onDelete: Cascade)
   messages Message[]
@@ -115,6 +122,7 @@ model Conversation {
   @@index([sessionId])
   @@index([status])
   @@index([startedAt])
+  @@index([chatbotId, handoffStatus])
   @@map("conversations")
 }
 
@@ -534,6 +542,13 @@ enum ConversationStatus {
 enum MessageSender {
   USER
   BOT
+  AGENT // Human staff member (live chat handoff)
+}
+
+enum HandoffStatus {
+  NONE // AI is handling the conversation
+  REQUESTED // Customer asked for a human, waiting for staff
+  ACTIVE // Staff member is handling the conversation
 }
 
 enum DocumentStatus {

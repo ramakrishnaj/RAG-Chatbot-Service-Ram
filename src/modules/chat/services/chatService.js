@@ -8,6 +8,7 @@ const { v4: uuidv4 } = require('uuid');
 const prismaManager = require('../../../config/prisma');
 const langchainManager = require('../../../config/langchain');
 const LangChainToolAdapter = require('../../../services/langchainToolAdapter');
+const liveChatService = require('../../liveChat/services/liveChatService');
 const logger = require('../../../utils/logger');
 
 class ChatService {
@@ -62,6 +63,7 @@ class ChatService {
           conversationId: existingConversation.id,
           resumed: true,
           sessionId: actualSessionId,
+          handoffStatus: existingConversation.handoffStatus,
           chatbot: {
             id: chatbot.id,
             title: chatbot.title,
@@ -97,6 +99,31 @@ class ChatService {
       logger.error('Error initializing chat:', error);
       throw error;
     }
+  }
+
+  /**
+   * Human agent handoff check, run after the user message is saved.
+   * Returns null when the AI should answer; otherwise the handoff state
+   * (the AI stays silent while a human is handling the conversation).
+   * @returns {Promise<null|{status: string, agentName: string|null, notice: object|null}>}
+   */
+  async handleHumanHandoff(conversation, conversationId, message) {
+    if (liveChatService.isHandedOff(conversation)) {
+      await this.updateConversationStats(conversationId);
+      return {
+        status: conversation.handoffStatus,
+        agentName: conversation.assignedAgentName || null,
+        notice: null,
+      };
+    }
+
+    if (liveChatService.detectHandoffIntent(message)) {
+      const { notice, handoffStatus } = await liveChatService.requestHandoff(conversationId);
+      await this.updateConversationStats(conversationId);
+      return { status: handoffStatus, agentName: null, notice };
+    }
+
+    return null;
   }
 
   /**
@@ -218,6 +245,21 @@ class ChatService {
           metadata: metadata || {},
         },
       });
+
+      // Human agent handoff: skip the AI while staff are handling the conversation
+      const handoff = await this.handleHumanHandoff(conversation, actualConversationId, message);
+      if (handoff) {
+        return {
+          messageId: handoff.notice?.id || null,
+          response: handoff.notice?.content || null,
+          conversationId: actualConversationId,
+          timestamp: handoff.notice?.createdAt || userMessage.createdAt,
+          ipAddress: metadata.ipAddress || null,
+          toolCalls: [],
+          ragRetrievals: [],
+          handoff: { status: handoff.status, agentName: handoff.agentName },
+        };
+      }
 
       // Generate assistant message ID upfront so RAG retrievals can be linked to it
       const assistantMessageId = uuidv4();
@@ -515,7 +557,7 @@ Behavior Guidelines:
         for (const msg of allMessages) {
           if (msg.sender === 'USER') {
             chatHistory.push(['human', msg.content]);
-          } else if (msg.sender === 'BOT') {
+          } else if (msg.sender === 'BOT' || msg.sender === 'AGENT') {
             chatHistory.push(['assistant', msg.content]);
           }
         }
@@ -670,6 +712,25 @@ Behavior Guidelines:
         },
       });
 
+      // Human agent handoff: skip the AI while staff are handling the conversation
+      const handoff = await this.handleHumanHandoff(conversation, actualConversationId, message);
+      if (handoff) {
+        if (handoff.notice) {
+          yield { type: 'token', content: handoff.notice.content };
+        }
+        yield {
+          type: 'done',
+          messageId: handoff.notice?.id || null,
+          conversationId: actualConversationId,
+          timestamp: new Date().toISOString(),
+          ipAddress: metadata.ipAddress || null,
+          toolCalls: [],
+          ragRetrievals: [],
+          handoff: { status: handoff.status, agentName: handoff.agentName },
+        };
+        return;
+      }
+
       // Generate assistant message ID upfront
       const assistantMessageId = uuidv4();
 
@@ -704,7 +765,7 @@ Behavior Guidelines:
         for (const msg of allMessages) {
           if (msg.sender === 'USER') {
             chatHistory.push(['human', msg.content]);
-          } else if (msg.sender === 'BOT') {
+          } else if (msg.sender === 'BOT' || msg.sender === 'AGENT') {
             chatHistory.push(['assistant', msg.content]);
           }
         }

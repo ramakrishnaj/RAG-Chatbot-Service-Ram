@@ -479,6 +479,10 @@ class ChatbotMicroservice {
     // Extraction config management routes
     const extractionRoutes = require('./modules/extraction/routes/extractionRoutes');
     this.app.use('/api/v1/extraction', extractionRoutes);
+
+    // Live chat routes (staff reply to customers as a human agent)
+    const liveChatRoutes = require('./modules/liveChat/routes/liveChatRoutes');
+    this.app.use('/api/v1/live-chat', liveChatRoutes);
     
     // Additional routes will be added here as we build modules
     // this.app.use('/api/v1/analytics', analyticsRoutes);

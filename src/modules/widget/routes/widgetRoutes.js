@@ -41,4 +41,10 @@ router.post('/:chatbotId/chat/history', widgetController.getConversationHistory)
  */
 router.post('/:chatbotId/chat/:conversationId/end', widgetController.endConversation);
 
+/**
+ * Poll for human agent replies and handoff status
+ * GET /api/v1/widget/:chatbotId/chat/:conversationId/updates?sessionId=&after=
+ */
+router.get('/:chatbotId/chat/:conversationId/updates', widgetController.getUpdates);
+
 module.exports = router;

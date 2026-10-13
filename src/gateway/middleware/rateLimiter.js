@@ -184,6 +184,15 @@ const widgetRateLimiter = createRateLimiter({
 });
 
 /**
+ * Live chat polling requests (staff dashboard and widget updates)
+ */
+const isLiveChatPolling = (req) => {
+  const url = req.originalUrl || '';
+  return url.startsWith('/api/v1/live-chat/') ||
+    (url.startsWith('/api/v1/widget/') && url.split('?')[0].endsWith('/updates'));
+};
+
+/**
  * Slow down middleware for gradual response delays
  */
 const slowDownMiddleware = slowDown({
@@ -196,7 +205,11 @@ const slowDownMiddleware = slowDown({
     const apiKey = req.headers['x-api-key'];
     return apiKey || req.ip;
   },
-  
+
+  // Live chat polls every few seconds (staff dashboard and widget); the
+  // per-endpoint rate limiters still apply to it
+  skip: (req) => isLiveChatPolling(req),
+
   // Removed deprecated onLimitReached - use handler instead if needed
   handler: (req, res, next, options) => {
     logger.logSecurity('SLOW_DOWN_TRIGGERED', {
@@ -222,7 +235,7 @@ const adaptiveRateLimiter = (req, res, next) => {
   
   // Apply different rate limits based on endpoint
   // Check both path and originalUrl to handle route mounting
-  if (path.startsWith('/v1/chat') || originalUrl.includes('/api/v1/chat')) {
+  if (path.startsWith('/v1/chat') || originalUrl.includes('/api/v1/chat') || originalUrl.startsWith('/api/v1/live-chat')) {
     return chatRateLimiter(req, res, next);
   }
   

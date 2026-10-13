@@ -60,6 +60,13 @@
       this.elements = {};
       this.inactivityTimer = null;
       this.isLoading = false;
+
+      // Human agent handoff
+      this.handoffStatus = 'NONE'; // NONE | REQUESTED | ACTIVE
+      this.agentName = null;
+      this.pollTimer = null;
+      this.lastUpdateAt = null;
+      this.seenMessageIds = new Set();
     }
 
     // Initialize the widget
@@ -135,6 +142,9 @@
             console.log('Resumed conversation:', this.conversationId);
             // Load conversation history when resuming
             await this.loadConversationHistory();
+            if (data.data.handoffStatus && data.data.handoffStatus !== 'NONE') {
+              this.applyHandoff({ status: data.data.handoffStatus }, new Date().toISOString());
+            }
           } else {
             // New session - conversation will be created on first message
             console.log('New session initialized, conversation will be created on first message');
@@ -288,6 +298,51 @@
 
         .chatbot-widget-close:hover {
           background-color: rgba(255, 255, 255, 0.2);
+        }
+
+        .chatbot-widget-header-status {
+          font-size: 12px;
+          margin-top: 4px;
+          opacity: 0.9;
+        }
+
+        .chatbot-widget-header-status:empty {
+          display: none;
+        }
+
+        .chatbot-widget-human {
+          margin-top: 8px;
+          background: rgba(255, 255, 255, 0.18);
+          border: 1px solid rgba(255, 255, 255, 0.5);
+          color: white;
+          font-size: 12px;
+          padding: 4px 12px;
+          border-radius: 999px;
+          cursor: pointer;
+          font-family: inherit;
+          transition: background-color 0.3s ease;
+        }
+
+        .chatbot-widget-human:hover {
+          background: rgba(255, 255, 255, 0.3);
+        }
+
+        .chatbot-widget-human[hidden] {
+          display: none;
+        }
+
+        .chatbot-msg-notice {
+          text-align: center;
+          font-size: 12px;
+          color: #6c757d;
+          margin: 10px 0;
+        }
+
+        .chatbot-msg-agent-name {
+          font-size: 11px;
+          font-weight: 600;
+          color: #6c757d;
+          margin-bottom: 3px;
         }
 
         .chatbot-widget-messages {
@@ -502,6 +557,8 @@
       chatContainer.innerHTML = `
         <div class="chatbot-widget-header">
           <div class="chatbot-widget-header-title">${config.title}</div>
+          <div class="chatbot-widget-header-status"></div>
+          <button type="button" class="chatbot-widget-human">Talk to a human</button>
           <button class="chatbot-widget-close">&times;</button>
         </div>
         <div class="chatbot-widget-messages"></div>
@@ -523,7 +580,9 @@
         input: chatContainer.querySelector('.chatbot-widget-input'),
         form: chatContainer.querySelector('.chatbot-widget-input-area'),
         sendBtn: chatContainer.querySelector('.chatbot-widget-send'),
-        closeBtn: chatContainer.querySelector('.chatbot-widget-close')
+        closeBtn: chatContainer.querySelector('.chatbot-widget-close'),
+        humanBtn: chatContainer.querySelector('.chatbot-widget-human'),
+        status: chatContainer.querySelector('.chatbot-widget-header-status')
       };
 
       // Auto-resize textarea
@@ -551,6 +610,9 @@
       } else {
         console.error('[WIDGET] Close button element not found!');
       }
+
+      // Ask for a human agent
+      this.elements.humanBtn.addEventListener('click', () => this.requestHuman());
 
       // Form submission
       this.elements.form.addEventListener('submit', (e) => this.handleSubmit(e));
@@ -650,6 +712,7 @@
       }
 
       const conversationIdToEnd = this.conversationId;
+      this.resetHandoff();
 
       try {
         const response = await fetch(`${config.apiBaseUrl}/api/v1/widget/${CHATBOT_ID}/chat/${conversationIdToEnd}/end`, {
@@ -860,8 +923,10 @@
     async getBotResponse(message) {
 
 
-      // Show typing indicator
-      this.addMessage('bot', '', true);
+      // Show typing indicator (not while a human agent is handling the chat)
+      if (this.handoffStatus === 'NONE') {
+        this.addMessage('bot', '', true);
+      }
       this.elements.sendBtn.disabled = true;
       this.isLoading = true;
 
@@ -905,11 +970,16 @@
           // Fallback to non-streaming response
           const data = await response.json();
           if (data.success) {
-            this.addMessage('bot', data.data.response);
+            if (data.data.response) {
+              this.addMessage('bot', data.data.response);
+            }
             // Store conversationId if it was just created (first message)
             if (data.data.conversationId && !this.conversationId) {
               this.conversationId = data.data.conversationId;
               sessionStorage.setItem(`chatbot_${CHATBOT_ID}_conversationId`, this.conversationId);
+            }
+            if (data.data.handoff) {
+              this.applyHandoff(data.data.handoff, data.data.timestamp);
             }
           } else {
             throw new Error(data.message || 'Unknown error');
@@ -995,6 +1065,13 @@
                     sessionStorage.setItem(`chatbot_${CHATBOT_ID}_conversationId`, this.conversationId);
                     console.log('[WIDGET] Conversation created:', this.conversationId);
                   }
+                  // A human agent is (or will be) handling the chat: no AI reply
+                  if (data.handoff) {
+                    if (!accumulatedText) {
+                      messageElement.remove();
+                    }
+                    this.applyHandoff(data.handoff, data.timestamp);
+                  }
                   this.scrollToBottom();
                   return;
                 } else if (data.type === 'error') {
@@ -1014,6 +1091,141 @@
         throw error;
       } finally {
         reader.releaseLock();
+      }
+    }
+
+    // Ask for a human agent (the server detects the request and hands off)
+    requestHuman() {
+      if (this.handoffStatus !== 'NONE' || this.isLoading) return;
+      this.sendMessage("I'd like to talk to a human agent.");
+    }
+
+    // Apply handoff state from the server and poll for agent replies
+    applyHandoff(handoff, since) {
+      this.handoffStatus = handoff.status || 'NONE';
+      if (handoff.agentName !== undefined) {
+        this.agentName = handoff.agentName;
+      }
+      this.updateHandoffUI();
+
+      if (this.handoffStatus === 'NONE') {
+        this.stopPolling();
+      } else {
+        this.startPolling(since);
+      }
+    }
+
+    // Reflect handoff state in the header
+    updateHandoffUI() {
+      const { humanBtn, status } = this.elements;
+      if (!humanBtn) return;
+
+      humanBtn.hidden = this.handoffStatus !== 'NONE';
+      if (this.handoffStatus === 'REQUESTED') {
+        status.textContent = 'Waiting for a team member…';
+      } else if (this.handoffStatus === 'ACTIVE') {
+        status.textContent = `Chatting with ${this.agentName || 'a team member'}`;
+      } else {
+        status.textContent = '';
+      }
+    }
+
+    // Back to the AI (new conversation, or agent handed it back)
+    resetHandoff() {
+      this.stopPolling();
+      this.handoffStatus = 'NONE';
+      this.agentName = null;
+      this.lastUpdateAt = null;
+      this.seenMessageIds.clear();
+      this.updateHandoffUI();
+    }
+
+    startPolling(since) {
+      if (this.pollTimer) return;
+      this.lastUpdateAt = since || new Date().toISOString();
+      this.pollTimer = setInterval(() => this.pollUpdates(), 3000);
+    }
+
+    stopPolling() {
+      if (this.pollTimer) {
+        clearInterval(this.pollTimer);
+        this.pollTimer = null;
+      }
+    }
+
+    // Fetch agent replies and handoff status changes
+    async pollUpdates() {
+      if (!this.conversationId || this.isPolling) return;
+      this.isPolling = true;
+
+      try {
+        const params = new URLSearchParams({ sessionId: SESSION_ID });
+        if (this.lastUpdateAt) params.set('after', this.lastUpdateAt);
+
+        const response = await fetch(
+          `${config.apiBaseUrl}/api/v1/widget/${CHATBOT_ID}/chat/${this.conversationId}/updates?${params}`
+        );
+
+        if (response.status === 404) {
+          this.resetHandoff();
+          return;
+        }
+        if (!response.ok) return; // Try again on the next tick
+
+        const data = await response.json();
+        if (!data.success) return;
+
+        const updates = data.data;
+        for (const msg of updates.messages) {
+          if (this.seenMessageIds.has(msg.id)) continue;
+          this.seenMessageIds.add(msg.id);
+
+          if (msg.type === 'notice') {
+            this.addNotice(msg.content);
+          } else {
+            this.addAgentMessage(msg.agentName || updates.agentName, msg.content);
+          }
+          if (!this.lastUpdateAt || msg.timestamp > this.lastUpdateAt) {
+            this.lastUpdateAt = msg.timestamp;
+          }
+        }
+
+        if (updates.status !== 'ACTIVE') {
+          this.addNotice('This chat has ended. Send a message to start a new one.');
+          this.resetHandoff();
+          this.conversationId = null;
+          sessionStorage.removeItem(`chatbot_${CHATBOT_ID}_conversationId`);
+          return;
+        }
+
+        if (updates.handoffStatus !== this.handoffStatus || updates.agentName !== this.agentName) {
+          this.applyHandoff({ status: updates.handoffStatus, agentName: updates.agentName }, this.lastUpdateAt);
+        }
+      } catch (error) {
+        console.warn('[WIDGET] Failed to poll for agent replies:', error);
+      } finally {
+        this.isPolling = false;
+      }
+    }
+
+    // Centered status line (e.g. "Sarah has joined the chat.")
+    addNotice(text) {
+      const noticeElement = document.createElement('div');
+      noticeElement.className = 'chatbot-msg-notice';
+      noticeElement.textContent = text;
+      this.elements.messages.appendChild(noticeElement);
+      this.scrollToBottom();
+    }
+
+    // Message from a human agent, labelled with their name
+    addAgentMessage(agentName, text) {
+      this.addMessage('bot', text);
+      const bubble = this.elements.messages.lastElementChild?.querySelector('.chatbot-msg-bubble');
+      if (bubble && agentName) {
+        const label = document.createElement('div');
+        label.className = 'chatbot-msg-agent-name';
+        label.textContent = agentName;
+        bubble.prepend(label);
       }
     }
 

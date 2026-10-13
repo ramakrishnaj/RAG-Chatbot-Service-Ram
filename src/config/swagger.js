@@ -316,6 +316,7 @@ const swaggerOptions = {
   apis: [
     './src/app.js',
     './src/modules/*/routes/*.js',
+    './src/modules/liveChat/controllers/*.js',
     './src/routes/*.js',
     './docs/api/*.yaml'
   ]
